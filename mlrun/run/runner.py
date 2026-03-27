@@ -13,6 +13,10 @@ from mlrun.workspace.workspace import Workspace
 logger = logging.getLogger(__name__)
 
 _FUNC_RE = re.compile(r'\bfunc(?:\.func)?\s+@(\w+)')
+# Matches a single parameter type: tensor<NxMxf32> or a scalar like f32/i32
+_PARAM_RE = re.compile(r'%\w+\s*:\s*(tensor<[^>]+>|\w+)')
+# Strips tensor<...> wrapper to get the iree-benchmark-module --input= value
+_TENSOR_RE = re.compile(r'^tensor<(.+)>$')
 
 
 def _infer_function(source: str) -> str | None:
@@ -36,6 +40,34 @@ def _infer_function(source: str) -> str | None:
             source, ", ".join(names),
         )
     return None
+
+
+def _infer_inputs(source: str, function: str) -> list[str]:
+    """Return iree-benchmark-module --input values for each parameter of ``function``.
+
+    Parses ``func.func @name(%a: TYPE, %b: TYPE, ...) ->`` and converts each
+    parameter type to the benchmark input format (e.g. ``tensor<64x64xf32>``
+    becomes ``64x64xf32``).  Returns an empty list if parsing fails.
+    """
+    try:
+        text = Path(source).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+
+    # Find the function signature line
+    sig_re = re.compile(
+        r'\bfunc(?:\.func)?\s+@' + re.escape(function) + r'\s*\(([^)]*)\)',
+        re.DOTALL,
+    )
+    m = sig_re.search(text)
+    if not m:
+        return []
+
+    inputs: list[str] = []
+    for param_type in _PARAM_RE.findall(m.group(1)):
+        t = _TENSOR_RE.match(param_type)
+        inputs.append(t.group(1) if t else param_type)
+    return inputs
 
 
 class RunError(Exception):
@@ -189,6 +221,10 @@ class Runner:
                     f"Unresolved template variable {exc} in args of stage "
                     f"'{stage_name}', run '{tc_name}'"
                 ) from exc
+
+            if stage_cfg.get("add_inputs"):
+                for input_type in _infer_inputs(source_file, function or ""):
+                    args.append(f"--input={input_type}")
 
             cmd = [tool] + args
             capture_output: bool = stage_cfg.get("capture_output", False)

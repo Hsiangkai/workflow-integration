@@ -29,5 +29,6 @@ pipeline:
       - --device={device}
       - --benchmark_repetitions=5
       - --benchmark_format=json
+    add_inputs: true
     capture_output: true
     output_file: benchmark.json
