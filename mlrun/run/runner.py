@@ -1,5 +1,6 @@
 """Run orchestration: execute tool pipelines and capture results to workspace."""
 import logging
+import re
 import shutil
 import time
 from datetime import datetime, timezone
@@ -10,6 +11,31 @@ from mlrun.utils.shell import ShellError, run_command
 from mlrun.workspace.workspace import Workspace
 
 logger = logging.getLogger(__name__)
+
+_FUNC_RE = re.compile(r'\bfunc(?:\.func)?\s+@(\w+)')
+
+
+def _infer_function(source: str) -> str | None:
+    """Return the single public function name from an MLIR source file.
+
+    Scans for ``func @name`` / ``func.func @name`` definitions. If exactly
+    one is found it is returned automatically. If zero or multiple are found,
+    returns None (caller must require --function).
+    """
+    try:
+        text = Path(source).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    names = _FUNC_RE.findall(text)
+    if len(names) == 1:
+        logger.info("Auto-detected function: %s", names[0])
+        return names[0]
+    if len(names) > 1:
+        logger.info(
+            "Multiple functions in source (%s) — use --function to select one: %s",
+            source, ", ".join(names),
+        )
+    return None
 
 
 class RunError(Exception):
@@ -77,6 +103,9 @@ class Runner:
             raise RunError(
                 "No source file specified. Specify one with --source."
             )
+
+        if not function:
+            function = _infer_function(source)
 
         tc_name = Path(source).stem
 
