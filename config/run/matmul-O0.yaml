@@ -11,6 +11,7 @@ backend: llvm-cpu
 tools:
   compile: workspace/build/iree-cpu/tools/iree-compile
   benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
+  dump_module: workspace/build/iree-cpu/tools/iree-dump-module
 
 pipeline:
   - stage: compile
@@ -21,6 +22,12 @@ pipeline:
       - --iree-opt-level=O0
       - -o
       - "{outputs_dir}/{name}.vmfb"
+  - stage: disassemble
+    tool: "{dump_module}"
+    args:
+      - "{outputs_dir}/{name}.vmfb"
+    capture_output: true
+    output_file: disassembly.txt
   - stage: benchmark
     tool: "{benchmark}"
     args:

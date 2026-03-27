@@ -68,3 +68,4 @@ tools:
   compile: workspace/build/iree-cpu/tools/iree-compile
   run: workspace/build/iree-cpu/tools/iree-run-module
   benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
+  dump_module: workspace/build/iree-cpu/tools/iree-dump-module

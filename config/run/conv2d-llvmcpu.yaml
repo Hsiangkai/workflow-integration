@@ -9,6 +9,7 @@ tools:
   compile: workspace/build/iree-cpu/tools/iree-compile
   run: workspace/build/iree-cpu/tools/iree-run-module
   benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
+  dump_module: workspace/build/iree-cpu/tools/iree-dump-module
 
 pipeline:
   - stage: compile
@@ -18,6 +19,12 @@ pipeline:
       - --iree-hal-target-backends={backend}
       - -o
       - "{outputs_dir}/{name}.vmfb"
+  - stage: disassemble
+    tool: "{dump_module}"
+    args:
+      - "{outputs_dir}/{name}.vmfb"
+    capture_output: true
+    output_file: disassembly.txt
   - stage: benchmark
     tool: "{benchmark}"
     args:
