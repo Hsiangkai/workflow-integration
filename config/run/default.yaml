@@ -19,7 +19,6 @@ pipeline:
     args:
       - "{source}"
       - --iree-hal-target-backends={backend}
-      - --iree-input-type=linalg-on-tensors
       - -o
       - "{outputs_dir}/{name}.vmfb"
   - stage: benchmark

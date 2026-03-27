@@ -18,7 +18,6 @@ pipeline:
     args:
       - "{source}"
       - --iree-hal-target-backends={backend}
-      - --iree-input-type=linalg-on-tensors
       - --iree-llvmcpu-target-cpu=host
       - --iree-opt-level=O2
       - -o
