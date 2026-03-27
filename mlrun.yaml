@@ -59,12 +59,12 @@ report:
   format: markdown       # markdown | csv
 
 # ---------------------------------------------------------------------------
-# Tool binary paths (relative to workspace root)
+# Tool binary paths (relative to project root, i.e. where mlrun.py lives)
 # ---------------------------------------------------------------------------
 # These let you point run configs at pre-built binaries without modifying
 # every run config YAML.  Values here are merged into the run config's
 # 'tools' dict (run config values take priority).
 tools:
-  compile: build/iree-cpu/tools/iree-compile
-  run: build/iree-cpu/tools/iree-run-module
-  benchmark: build/iree-cpu/tools/iree-benchmark-module
+  compile: workspace/build/iree-cpu/tools/iree-compile
+  run: workspace/build/iree-cpu/tools/iree-run-module
+  benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module

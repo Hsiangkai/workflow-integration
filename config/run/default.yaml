@@ -9,9 +9,9 @@ backend: llvm-cpu
 
 # Tool binaries (relative to workspace root, or absolute, or just name if on PATH)
 tools:
-  compile: build/iree-cpu/tools/iree-compile
-  run: build/iree-cpu/tools/iree-run-module
-  benchmark: build/iree-cpu/tools/iree-benchmark-module
+  compile: workspace/build/iree-cpu/tools/iree-compile
+  run: workspace/build/iree-cpu/tools/iree-run-module
+  benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
 
 test_cases:
   - name: matmul-128x128

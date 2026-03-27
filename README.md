@@ -202,8 +202,8 @@ run:
   target: local-task
 
 tools:
-  compile: build/iree-cpu/tools/iree-compile
-  benchmark: build/iree-cpu/tools/iree-benchmark-module
+  compile: workspace/build/iree-cpu/tools/iree-compile
+  benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
 ```
 
 Build configs reference a source by name:

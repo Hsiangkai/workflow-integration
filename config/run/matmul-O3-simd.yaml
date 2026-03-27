@@ -9,8 +9,8 @@ device: local-task
 backend: llvm-cpu
 
 tools:
-  compile: build/iree-cpu/tools/iree-compile
-  benchmark: build/iree-cpu/tools/iree-benchmark-module
+  compile: workspace/build/iree-cpu/tools/iree-compile
+  benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
 
 test_cases:
   - name: matmul-128x128
