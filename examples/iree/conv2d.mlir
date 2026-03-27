@@ -1,6 +1,5 @@
 // 2D convolution examples for IREE compilation benchmarking.
-// Compile with: iree-compile conv2d.mlir --iree-hal-target-backends=llvm-cpu \
-//               --iree-input-type=linalg-on-tensors -o conv2d.vmfb
+// Compile with: iree-compile conv2d.mlir --iree-hal-target-backends=llvm-cpu -o conv2d.vmfb
 
 module @conv2d {
 
