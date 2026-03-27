@@ -10,7 +10,7 @@ __pycache__/
 .pytest_cache/
 
 # Build artifacts and workspace outputs
-workspace/
+/workspace/
 /build/
 /src/
 

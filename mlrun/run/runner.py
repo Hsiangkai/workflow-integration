@@ -219,7 +219,6 @@ class Runner:
             try:
                 result = run_command(
                     cmd,
-                    cwd=self.workspace.base_dir,
                     capture=True,
                     check=False,
                     log_file=log_file,
@@ -338,7 +337,6 @@ class Runner:
         try:
             result = run_command(
                 cmd,
-                cwd=self.workspace.base_dir,
                 capture=True,
                 check=False,
                 log_file=log_file,

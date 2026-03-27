@@ -23,7 +23,7 @@ class Workspace:
         Args:
             base_dir: Root directory for all workspace data.
         """
-        self.base_dir = Path(base_dir)
+        self.base_dir = Path(base_dir).resolve()
 
     def run_dir(
         self,
