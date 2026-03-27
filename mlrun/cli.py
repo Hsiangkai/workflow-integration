@@ -40,13 +40,21 @@ def _resolve_workspace(args: argparse.Namespace, project_cfg: dict[str, Any] | N
     return Path.cwd() / "workspace"
 
 
+class _Parser(argparse.ArgumentParser):
+    """ArgumentParser that prints errors without calling sys.exit directly."""
+
+    def error(self, message: str) -> None:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level argument parser with all subcommands.
 
     Returns:
         Configured ArgumentParser.
     """
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="mlrun.py",
         description="Compiler workflow integration tool.",
     )

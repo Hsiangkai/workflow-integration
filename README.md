@@ -11,7 +11,7 @@ Designed around [IREE](https://github.com/iree-org/iree) but extensible to any c
 
 ```bash
 # Set up the virtual environment and shell completion (one-time)
-source setup.sh
+bash setup.sh
 
 # Build IREE tools from source
 ./mlrun.py build --build-config iree-cpu --jobs 16
@@ -266,7 +266,7 @@ test_cases:
 ## Shell Completion
 
 ```bash
-source setup.sh   # one-time setup: creates .venv and registers completion
+bash setup.sh   # one-time setup: creates .venv and registers completion
 ```
 
 After that, press `Tab` to complete subcommands, config names, and flags:

@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # setup.sh — Create the virtual environment and install dependencies.
+#
+# Run directly:  bash setup.sh   or   ./setup.sh
+# Do NOT source this script — sourcing would apply 'set -e' to your shell.
+
+if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
+    echo "ERROR: setup.sh must be run directly, not sourced."
+    echo "  Use:  bash setup.sh   or   ./setup.sh"
+    return 1
+fi
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
