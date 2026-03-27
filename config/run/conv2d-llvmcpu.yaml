@@ -10,47 +10,22 @@ tools:
   run: workspace/build/iree-cpu/tools/iree-run-module
   benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
 
-test_cases:
-  - name: conv2d-nhwc-3x3
-    function: conv2d_nhwc
-    pipeline:
-      - stage: compile
-        tool: "{compile}"
-        args:
-          - "{source}"
-          - --iree-hal-target-backends={backend}
-          - --iree-input-type=linalg-on-tensors
-          - -o
-          - "{outputs_dir}/{name}.vmfb"
-      - stage: benchmark
-        tool: "{benchmark}"
-        args:
-          - --module={outputs_dir}/{name}.vmfb
-          - --function={function}
-          - --device={device}
-          - --benchmark_repetitions=10
-          - --benchmark_format=json
-        capture_output: true
-        output_file: benchmark.json
-
-  - name: depthwise-conv2d-3x3
-    function: depthwise_conv2d
-    pipeline:
-      - stage: compile
-        tool: "{compile}"
-        args:
-          - "{source}"
-          - --iree-hal-target-backends={backend}
-          - --iree-input-type=linalg-on-tensors
-          - -o
-          - "{outputs_dir}/{name}.vmfb"
-      - stage: benchmark
-        tool: "{benchmark}"
-        args:
-          - --module={outputs_dir}/{name}.vmfb
-          - --function={function}
-          - --device={device}
-          - --benchmark_repetitions=10
-          - --benchmark_format=json
-        capture_output: true
-        output_file: benchmark.json
+pipeline:
+  - stage: compile
+    tool: "{compile}"
+    args:
+      - "{source}"
+      - --iree-hal-target-backends={backend}
+      - --iree-input-type=linalg-on-tensors
+      - -o
+      - "{outputs_dir}/{name}.vmfb"
+  - stage: benchmark
+    tool: "{benchmark}"
+    args:
+      - --module={outputs_dir}/{name}.vmfb
+      - --function={function}
+      - --device={device}
+      - --benchmark_repetitions=10
+      - --benchmark_format=json
+    capture_output: true
+    output_file: benchmark.json

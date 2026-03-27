@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from mlrun.run.runner import Runner
+from mlrun.run.runner import Runner, RunError
 from mlrun.workspace.workspace import Workspace
 
 
@@ -35,9 +35,9 @@ class TestRunnerCreatesWorkspace:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model")
+            runner.run(source="path/mymodel.mlir", target_device="model")
 
-        run_path = tmp_workspace.run_dir("model", "test-run", "matmul")
+        run_path = tmp_workspace.run_dir("model", "test-run", "mymodel")
         assert run_path.is_dir()
         assert (run_path / "logs").is_dir()
         assert (run_path / "outputs").is_dir()
@@ -50,7 +50,7 @@ class TestRunnerCreatesWorkspace:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model")
+            runner.run(source="path/mymodel.mlir", target_device="model")
 
         cmd = mock_run.call_args_list[0][0][0]
         assert "--convert-linalg-to-loops" in cmd
@@ -64,7 +64,7 @@ class TestRunnerCreatesWorkspace:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model")
+            runner.run(source="path/mymodel.mlir", target_device="model")
 
         cmd = mock_run.call_args_list[0][0][0]
         assert "--mlir-timing" in cmd
@@ -77,35 +77,27 @@ class TestRunnerCreatesWorkspace:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model")
+            runner.run(source="path/mymodel.mlir", target_device="model")
 
-        meta = tmp_workspace.load_metadata("model", "test-run", "matmul")
+        meta = tmp_workspace.load_metadata("model", "test-run", "mymodel")
         assert meta["run_config"] == "test-run"
         assert meta["target"] == "model"
-        assert meta["test_case"] == "matmul"
+        assert meta["test_case"] == "mymodel"
         assert "exit_code" in meta
         assert "elapsed_seconds" in meta
-        assert "passes" in meta
-        assert "tool_binary" in meta
+        assert "stages" in meta
         assert "timestamp" in meta
 
-    def test_runner_captures_stdout(
+    def test_runner_requires_source(
         self,
         sample_run_config: dict[str, Any],
         tmp_workspace: Workspace,
     ) -> None:
-        with patch("mlrun.run.runner.run_command") as mock_run:
-            mock_run.return_value = _mock_result(stdout="tool output here")
-            runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model")
+        runner = _make_runner(sample_run_config, tmp_workspace)
+        with pytest.raises(RunError):
+            runner.run(target_device="model")
 
-        stdout_file = (
-            tmp_workspace.run_dir("model", "test-run", "matmul") / "outputs" / "stdout.txt"
-        )
-        assert stdout_file.exists()
-        assert stdout_file.read_text() == "tool output here"
-
-    def test_runner_runs_all_test_cases_when_no_filter(
+    def test_runner_tc_name_is_source_stem(
         self,
         sample_run_config: dict[str, Any],
         tmp_workspace: Workspace,
@@ -113,10 +105,10 @@ class TestRunnerCreatesWorkspace:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(target_device="model")
+            runner.run(source="some/path/matmul_512.mlir", target_device="model")
 
-        # Two test cases: matmul and conv2d
-        assert mock_run.call_count == 2
+        run_path = tmp_workspace.run_dir("model", "test-run", "matmul_512")
+        assert run_path.is_dir()
 
 
 class TestRunnerPipeline:
@@ -130,9 +122,9 @@ class TestRunnerPipeline:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_iree_run_config, tmp_workspace)
-            runner.run(target_device="local-task")
+            runner.run(source="examples/iree/matmul.mlir", target_device="local-task")
 
-        run_path = tmp_workspace.run_dir("local-task", "test-iree", "matmul-128")
+        run_path = tmp_workspace.run_dir("local-task", "test-iree", "matmul")
         assert run_path.is_dir()
         assert (run_path / "logs").is_dir()
         assert (run_path / "outputs").is_dir()
@@ -145,7 +137,7 @@ class TestRunnerPipeline:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_iree_run_config, tmp_workspace)
-            runner.run(target_device="local-task")
+            runner.run(source="examples/iree/matmul.mlir", target_device="local-task")
 
         # Two stages → two run_command calls
         assert mock_run.call_count == 2
@@ -158,7 +150,11 @@ class TestRunnerPipeline:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_iree_run_config, tmp_workspace)
-            runner.run(target_device="local-task")
+            runner.run(
+                source="examples/iree/matmul.mlir",
+                function="matmul_128",
+                target_device="local-task",
+            )
 
         # First call should be iree-compile with resolved paths
         compile_cmd = mock_run.call_args_list[0][0][0]
@@ -183,9 +179,9 @@ class TestRunnerPipeline:
                 _mock_result(stdout=benchmark_output),
             ]
             runner = _make_runner(sample_iree_run_config, tmp_workspace)
-            runner.run(target_device="local-task")
+            runner.run(source="examples/iree/matmul.mlir", target_device="local-task")
 
-        out_dir = tmp_workspace.run_dir("local-task", "test-iree", "matmul-128") / "outputs"
+        out_dir = tmp_workspace.run_dir("local-task", "test-iree", "matmul") / "outputs"
         json_file = out_dir / "benchmark.json"
         assert json_file.exists()
         assert json_file.read_text() == benchmark_output
@@ -198,9 +194,9 @@ class TestRunnerPipeline:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_iree_run_config, tmp_workspace)
-            runner.run(target_device="local-task")
+            runner.run(source="examples/iree/matmul.mlir", target_device="local-task")
 
-        meta = tmp_workspace.load_metadata("local-task", "test-iree", "matmul-128")
+        meta = tmp_workspace.load_metadata("local-task", "test-iree", "matmul")
         assert meta["run_config"] == "test-iree"
         assert meta["target"] == "local-task"
         assert "stages" in meta
@@ -216,10 +212,36 @@ class TestRunnerPipeline:
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_iree_run_config, tmp_workspace)
-            runner.run(target_device="vulkan")  # override config's "local-task"
+            runner.run(source="examples/iree/matmul.mlir", target_device="vulkan")
 
-        run_path = tmp_workspace.run_dir("vulkan", "test-iree", "matmul-128")
+        run_path = tmp_workspace.run_dir("vulkan", "test-iree", "matmul")
         assert run_path.is_dir()
+
+    def test_pipeline_tc_name_is_source_stem(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(source="path/to/matmul_128.mlir", target_device="local-task")
+
+        run_path = tmp_workspace.run_dir("local-task", "test-iree", "matmul_128")
+        assert run_path.is_dir()
+
+    def test_pipeline_function_empty_when_not_provided(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(source="examples/iree/matmul.mlir", target_device="local-task")
+
+        bench_cmd = mock_run.call_args_list[1][0][0]
+        assert "--function=" in bench_cmd
 
 
 class TestRunnerClean:
@@ -228,17 +250,15 @@ class TestRunnerClean:
         sample_run_config: dict[str, Any],
         tmp_workspace: Workspace,
     ) -> None:
-        # Create a run directory first
-        tmp_workspace.create_run("model", "test-run", "matmul")
-        sentinel = tmp_workspace.run_dir("model", "test-run", "matmul") / "sentinel.txt"
+        tmp_workspace.create_run("model", "test-run", "mymodel")
+        sentinel = tmp_workspace.run_dir("model", "test-run", "mymodel") / "sentinel.txt"
         sentinel.write_text("test")
 
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model", clean=True)
+            runner.run(source="path/mymodel.mlir", target_device="model", clean=True)
 
-        # The sentinel should be gone (dir was cleaned and recreated)
         assert not sentinel.exists()
 
     def test_clean_data_removes_outputs_only(
@@ -246,21 +266,18 @@ class TestRunnerClean:
         sample_run_config: dict[str, Any],
         tmp_workspace: Workspace,
     ) -> None:
-        # Pre-create run with an output file
-        tmp_workspace.create_run("model", "test-run", "matmul")
-        outputs_dir = tmp_workspace.run_dir("model", "test-run", "matmul") / "outputs"
+        tmp_workspace.create_run("model", "test-run", "mymodel")
+        outputs_dir = tmp_workspace.run_dir("model", "test-run", "mymodel") / "outputs"
         old_output = outputs_dir / "old_result.txt"
         old_output.write_text("stale")
-        # Also write a log file that should be preserved
-        logs_dir = tmp_workspace.run_dir("model", "test-run", "matmul") / "logs"
+        logs_dir = tmp_workspace.run_dir("model", "test-run", "mymodel") / "logs"
         old_log = logs_dir / "old.log"
         old_log.write_text("log data")
 
         with patch("mlrun.run.runner.run_command") as mock_run:
             mock_run.return_value = _mock_result()
             runner = _make_runner(sample_run_config, tmp_workspace)
-            runner.run(targets=["matmul"], target_device="model", clean_data=True)
+            runner.run(source="path/mymodel.mlir", target_device="model", clean_data=True)
 
-        # Old output is gone, log is preserved
         assert not old_output.exists()
         assert old_log.exists()

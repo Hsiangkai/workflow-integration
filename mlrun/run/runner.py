@@ -17,11 +17,7 @@ class RunError(Exception):
 
 
 class Runner:
-    """Orchestrate tool execution for one or more test cases.
-
-    Each test case may specify either:
-    - A ``pipeline`` list of stages (e.g. compile then benchmark), or
-    - A simple ``tool`` + ``passes`` list (legacy single-tool mode).
+    """Orchestrate tool execution for a pipeline run.
 
     Pipeline stage args support template substitution with these variables:
 
@@ -29,10 +25,10 @@ class Runner:
     | Variable        | Value                                            |
     +=================+==================================================+
     | ``{source}``    | Source file path                                 |
-    | ``{name}``      | Test case name                                   |
+    | ``{name}``      | Source filename stem                             |
     | ``{outputs_dir}`` | Absolute path to the outputs/ directory        |
     | ``{logs_dir}``  | Absolute path to the logs/ directory             |
-    | ``{function}``  | Function name (from test case config)            |
+    | ``{function}``  | Function name (from --function CLI arg)          |
     | ``{device}``    | Device/target (from run config)                  |
     | ``{backend}``   | Compiler backend (from run config)               |
     | ``{<tool>}``    | Any key from the run config ``tools`` dict       |
@@ -61,68 +57,41 @@ class Runner:
 
     def run(
         self,
-        targets: list[str] | None = None,
+        function: str | None = None,
         target_device: str | None = None,
         source: str | None = None,
         clean: bool = False,
         clean_data: bool = False,
         extra_opts: dict[str, Any] | None = None,
     ) -> None:
-        """Execute configured test cases.
-
-        Args:
-            targets: Specific test case names to run. If None, run all.
-            target_device: Device/platform name; overrides config ``device``.
-            source: Override the source file for all test cases.
-            clean: Remove each run directory before running.
-            clean_data: Remove outputs/ directory only before running.
-            extra_opts: Extra options forwarded to tool stages.
-
-        Raises:
-            RunError: When a test case pipeline fails.
-        """
         extra_opts = extra_opts or {}
 
-        # Device: CLI override > config value > "model"
         device = target_device or self.config.get("device", "model")
 
-        test_cases: list[dict[str, Any]] = self.config.get("test_cases", [])
-        if not test_cases:
-            logger.warning("No test cases defined in run config '%s'.", self.run_config_name)
+        pipeline: list[dict[str, Any]] = self.config.get("pipeline", [])
+        if not pipeline:
+            logger.warning("No pipeline defined in run config '%s'.", self.run_config_name)
             return
 
-        if targets:
-            test_cases = [tc for tc in test_cases if tc.get("name") in targets]
-            if not test_cases:
-                logger.warning("No test cases matched targets: %s", targets)
-                return
+        if not source:
+            raise RunError(
+                "No source file specified. Specify one with --source."
+            )
 
-        for tc in test_cases:
-            tc_name: str = tc.get("name", "unnamed")
-            logger.info("Starting test case: %s  [device=%s]", tc_name, device)
+        tc_name = Path(source).stem
 
-            if "pipeline" in tc:
-                self._run_pipeline(
-                    tc=tc,
-                    tc_name=tc_name,
-                    device=device,
-                    source_override=source,
-                    clean=clean,
-                    clean_data=clean_data,
-                    extra_opts=extra_opts,
-                )
-            else:
-                self._run_simple(
-                    tc=tc,
-                    tc_name=tc_name,
-                    device=device,
-                    source_override=source,
-                    clean=clean,
-                    clean_data=clean_data,
-                    extra_opts=extra_opts,
-                )
+        self._run_pipeline(
+            tc_name=tc_name,
+            function=function,
+            pipeline=pipeline,
+            device=device,
+            source_file=source,
+            clean=clean,
+            clean_data=clean_data,
+            extra_opts=extra_opts,
+        )
 
-        logger.info("All test cases completed.")
+        logger.info("Pipeline completed.")
 
     # ------------------------------------------------------------------
     # Pipeline mode (IREE and other multi-stage tools)
@@ -130,25 +99,15 @@ class Runner:
 
     def _run_pipeline(
         self,
-        tc: dict[str, Any],
         tc_name: str,
+        function: str | None,
+        pipeline: list[dict[str, Any]],
         device: str,
-        source_override: str | None,
+        source_file: str,
         clean: bool,
         clean_data: bool,
         extra_opts: dict[str, Any],
     ) -> None:
-        """Execute a multi-stage pipeline for one test case.
-
-        Args:
-            tc: Test case configuration dict containing ``pipeline`` list.
-            tc_name: Test case name.
-            device: Target device string.
-            source_override: If set, use this source file instead of tc source.
-            clean: Remove run directory before starting.
-            clean_data: Remove outputs/ before starting.
-            extra_opts: Extra options (currently forwarded as template vars).
-        """
         run_path = self.workspace.run_dir(device, self.run_config_name, tc_name)
 
         if clean and run_path.exists():
@@ -165,35 +124,24 @@ class Runner:
             shutil.rmtree(outputs_dir)
             outputs_dir.mkdir(parents=True, exist_ok=True)
 
-        source_file = source_override or tc.get("source")
-        if not source_file:
-            raise RunError(
-                f"No source file for test case '{tc_name}'. "
-                "Specify one with --source."
-            )
-
-        # Build template context
         ctx: dict[str, str] = {
             "source": source_file,
             "name": tc_name,
             "outputs_dir": str(outputs_dir),
             "logs_dir": str(logs_dir),
-            "function": tc.get("function", "main"),
+            "function": function or "",
             "device": device,
             "backend": self.config.get("backend", "llvm-cpu"),
-            # Merge all tool binaries from the run config
             **{k: str(v) for k, v in self.config.get("tools", {}).items()},
-            # Extra opts override
             **{k: str(v) for k, v in extra_opts.items()},
         }
 
-        stages: list[dict[str, Any]] = tc.get("pipeline", [])
         stage_results: list[dict[str, Any]] = []
         overall_exit_code = 0
         timestamp = datetime.now(tz=timezone.utc).isoformat()
         total_start = time.monotonic()
 
-        for stage_cfg in stages:
+        for stage_cfg in pipeline:
             stage_name = stage_cfg.get("stage", "unknown")
             logger.info("  Stage: %s", stage_name)
 
@@ -202,7 +150,7 @@ class Runner:
             except KeyError as exc:
                 raise RunError(
                     f"Unresolved template variable {exc} in stage '{stage_name}' "
-                    f"of test case '{tc_name}'"
+                    f"of run '{tc_name}'"
                 ) from exc
 
             try:
@@ -210,7 +158,7 @@ class Runner:
             except KeyError as exc:
                 raise RunError(
                     f"Unresolved template variable {exc} in args of stage "
-                    f"'{stage_name}', test case '{tc_name}'"
+                    f"'{stage_name}', run '{tc_name}'"
                 ) from exc
 
             cmd = [tool] + args
@@ -240,7 +188,7 @@ class Runner:
 
                 if result.returncode != 0:
                     logger.warning(
-                        "Stage '%s' of test case '%s' exited with code %d",
+                        "Stage '%s' of run '%s' exited with code %d",
                         stage_name, tc_name, result.returncode,
                     )
                     if self.verbose and result.stderr:
@@ -274,100 +222,3 @@ class Runner:
         }
         self.workspace.save_metadata(device, self.run_config_name, tc_name, metadata)
         logger.debug("Saved metadata for %s (elapsed=%.3fs)", tc_name, total_elapsed)
-
-    # ------------------------------------------------------------------
-    # Simple (legacy) mode: single tool + passes list
-    # ------------------------------------------------------------------
-
-    def _run_simple(
-        self,
-        tc: dict[str, Any],
-        tc_name: str,
-        device: str,
-        source_override: str | None,
-        clean: bool,
-        clean_data: bool,
-        extra_opts: dict[str, Any],
-    ) -> None:
-        """Run a single-tool test case (tool + passes list).
-
-        Args:
-            tc: Test case configuration dict.
-            tc_name: Test case name.
-            device: Target device string.
-            source_override: If set, use this source instead of tc source.
-            clean: Remove the entire run dir before running.
-            clean_data: Remove outputs/ before running.
-            extra_opts: Extra runtime options.
-        """
-        tool_cfg: dict[str, Any] = self.config.get("tool", {})
-        binary: str = tool_cfg.get("binary", "mlir-opt")
-        timing_flag: str | None = tool_cfg.get("timing_flag")
-
-        run_path = self.workspace.run_dir(device, self.run_config_name, tc_name)
-
-        if clean and run_path.exists():
-            logger.debug("Cleaning run directory: %s", run_path)
-            shutil.rmtree(run_path)
-
-        self.workspace.create_run(device, self.run_config_name, tc_name)
-
-        outputs_dir = run_path / "outputs"
-        if clean_data and outputs_dir.exists():
-            logger.debug("Cleaning outputs: %s", outputs_dir)
-            shutil.rmtree(outputs_dir)
-            outputs_dir.mkdir(parents=True, exist_ok=True)
-
-        source_file: str = source_override or tc.get("source") or ""
-        passes: list[str] = tc.get("passes", [])
-
-        cmd: list[str] = [binary]
-        if timing_flag:
-            cmd.append(timing_flag)
-        cmd.extend(passes)
-
-        if extra_opts.get("shader_dump"):
-            cmd += ["--verify-each"]
-
-        if source_file:
-            cmd.append(source_file)
-
-        log_file = run_path / "logs" / "run.log"
-        stdout_file = outputs_dir / "stdout.txt"
-
-        start = time.monotonic()
-        timestamp = datetime.now(tz=timezone.utc).isoformat()
-        exit_code = 0
-
-        try:
-            result = run_command(
-                cmd,
-                capture=True,
-                check=False,
-                log_file=log_file,
-                verbose=self.verbose,
-                stream=True,
-            )
-            exit_code = result.returncode
-            stdout_file.write_text(result.stdout or "", encoding="utf-8")
-            if result.returncode != 0:
-                logger.warning("Test case %s exited with code %d", tc_name, result.returncode)
-                logger.debug("stderr: %s", result.stderr)
-        except ShellError as exc:
-            exit_code = exc.returncode
-            logger.error("Test case %s failed: %s", tc_name, exc)
-
-        elapsed = time.monotonic() - start
-
-        metadata: dict[str, Any] = {
-            "timestamp": timestamp,
-            "run_config": self.run_config_name,
-            "target": device,
-            "test_case": tc_name,
-            "exit_code": exit_code,
-            "elapsed_seconds": round(elapsed, 4),
-            "passes": passes,
-            "tool_binary": binary,
-        }
-        self.workspace.save_metadata(device, self.run_config_name, tc_name, metadata)
-        logger.debug("Saved metadata for %s (elapsed=%.3fs)", tc_name, elapsed)

@@ -50,7 +50,7 @@ class TestLoadConfig:
     def test_load_default_run(self) -> None:
         config = load_config("run", "default")
         assert config["name"] == "default"
-        assert "test_cases" in config
+        assert "pipeline" in config
 
     def test_load_default_report(self) -> None:
         config = load_config("report", "default")

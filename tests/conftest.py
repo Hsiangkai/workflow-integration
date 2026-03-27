@@ -9,24 +9,11 @@ from mlrun.workspace.workspace import Workspace
 
 @pytest.fixture
 def tmp_workspace(tmp_path: Path) -> Workspace:
-    """Return a Workspace rooted in a temporary directory.
-
-    Args:
-        tmp_path: pytest-provided temporary directory.
-
-    Returns:
-        Workspace instance.
-    """
     return Workspace(tmp_path)
 
 
 @pytest.fixture
 def sample_build_config() -> dict[str, Any]:
-    """Return a minimal build config dict for testing.
-
-    Returns:
-        Build config dict.
-    """
     return {
         "name": "test-build",
         "description": "Test build config",
@@ -61,33 +48,32 @@ def sample_build_config() -> dict[str, Any]:
 
 @pytest.fixture
 def sample_run_config() -> dict[str, Any]:
-    """Return a simple (single-tool) run config for testing legacy mode."""
     return {
         "name": "test-run",
         "description": "Test run config",
-        "tool": {
-            "binary": "mlir-opt",
-            "timing_flag": "--mlir-timing",
+        "device": "model",
+        "backend": "llvm-cpu",
+        "tools": {
+            "compile": "/fake/mlir-opt",
+            "benchmark": "/fake/mlir-benchmark",
         },
-        "test_cases": [
+        "pipeline": [
             {
-                "name": "matmul",
-                "source": "examples/mlir/matmul.mlir",
-                "passes": ["--convert-linalg-to-loops", "--lower-affine"],
-            },
-            {
-                "name": "conv2d",
-                "source": "examples/mlir/conv2d.mlir",
-                "passes": ["--convert-linalg-to-loops"],
+                "stage": "compile",
+                "tool": "{compile}",
+                "args": [
+                    "{source}",
+                    "--convert-linalg-to-loops",
+                    "--lower-affine",
+                    "--mlir-timing",
+                ],
             },
         ],
-        "output": {"format": "mlir", "verify": True},
     }
 
 
 @pytest.fixture
 def sample_iree_run_config() -> dict[str, Any]:
-    """Return an IREE pipeline-style run config for testing pipeline mode."""
     return {
         "name": "test-iree",
         "description": "Test IREE pipeline run config",
@@ -97,34 +83,27 @@ def sample_iree_run_config() -> dict[str, Any]:
             "compile": "/fake/iree-compile",
             "benchmark": "/fake/iree-benchmark-module",
         },
-        "test_cases": [
+        "pipeline": [
             {
-                "name": "matmul-128",
-                "source": "examples/iree/matmul.mlir",
-                "function": "matmul_128",
-                "pipeline": [
-                    {
-                        "stage": "compile",
-                        "tool": "{compile}",
-                        "args": [
-                            "{source}",
-                            "--iree-hal-target-backends={backend}",
-                            "-o {outputs_dir}/{name}.vmfb",
-                        ],
-                    },
-                    {
-                        "stage": "benchmark",
-                        "tool": "{benchmark}",
-                        "args": [
-                            "--module={outputs_dir}/{name}.vmfb",
-                            "--function={function}",
-                            "--device={device}",
-                            "--benchmark_format=json",
-                        ],
-                        "capture_output": True,
-                        "output_file": "benchmark.json",
-                    },
+                "stage": "compile",
+                "tool": "{compile}",
+                "args": [
+                    "{source}",
+                    "--iree-hal-target-backends={backend}",
+                    "-o {outputs_dir}/{name}.vmfb",
                 ],
+            },
+            {
+                "stage": "benchmark",
+                "tool": "{benchmark}",
+                "args": [
+                    "--module={outputs_dir}/{name}.vmfb",
+                    "--function={function}",
+                    "--device={device}",
+                    "--benchmark_format=json",
+                ],
+                "capture_output": True,
+                "output_file": "benchmark.json",
             },
         ],
     }
@@ -189,11 +168,6 @@ IREE_BENCHMARK_JSON: str = """\
 
 @pytest.fixture
 def sample_report_config() -> dict[str, Any]:
-    """Return a minimal report config dict for testing.
-
-    Returns:
-        Report config dict.
-    """
     return {
         "name": "test-report",
         "description": "Test report config",

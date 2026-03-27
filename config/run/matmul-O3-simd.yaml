@@ -12,55 +12,26 @@ tools:
   compile: workspace/build/iree-cpu/tools/iree-compile
   benchmark: workspace/build/iree-cpu/tools/iree-benchmark-module
 
-test_cases:
-  - name: matmul-128x128
-    function: matmul_128
-    pipeline:
-      - stage: compile
-        tool: "{compile}"
-        args:
-          - "{source}"
-          - --iree-hal-target-backends={backend}
-          - --iree-input-type=linalg-on-tensors
-          - --iree-llvmcpu-target-cpu=host
-          - --iree-llvmcpu-target-cpu-features=host
-          - --iree-opt-level=O3
-          - --iree-llvmcpu-enable-ukernels=all
-          - -o
-          - "{outputs_dir}/{name}.vmfb"
-      - stage: benchmark
-        tool: "{benchmark}"
-        args:
-          - --module={outputs_dir}/{name}.vmfb
-          - --function={function}
-          - --device={device}
-          - --benchmark_repetitions=10
-          - --benchmark_format=json
-        capture_output: true
-        output_file: benchmark.json
-
-  - name: matmul-512x512
-    function: matmul_512
-    pipeline:
-      - stage: compile
-        tool: "{compile}"
-        args:
-          - "{source}"
-          - --iree-hal-target-backends={backend}
-          - --iree-input-type=linalg-on-tensors
-          - --iree-llvmcpu-target-cpu=host
-          - --iree-llvmcpu-target-cpu-features=host
-          - --iree-opt-level=O3
-          - --iree-llvmcpu-enable-ukernels=all
-          - -o
-          - "{outputs_dir}/{name}.vmfb"
-      - stage: benchmark
-        tool: "{benchmark}"
-        args:
-          - --module={outputs_dir}/{name}.vmfb
-          - --function={function}
-          - --device={device}
-          - --benchmark_repetitions=10
-          - --benchmark_format=json
-        capture_output: true
-        output_file: benchmark.json
+pipeline:
+  - stage: compile
+    tool: "{compile}"
+    args:
+      - "{source}"
+      - --iree-hal-target-backends={backend}
+      - --iree-input-type=linalg-on-tensors
+      - --iree-llvmcpu-target-cpu=host
+      - --iree-llvmcpu-target-cpu-features=host
+      - --iree-opt-level=O3
+      - --iree-llvmcpu-enable-ukernels=all
+      - -o
+      - "{outputs_dir}/{name}.vmfb"
+  - stage: benchmark
+    tool: "{benchmark}"
+    args:
+      - --module={outputs_dir}/{name}.vmfb
+      - --function={function}
+      - --device={device}
+      - --benchmark_repetitions=10
+      - --benchmark_format=json
+    capture_output: true
+    output_file: benchmark.json

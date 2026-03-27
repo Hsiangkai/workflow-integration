@@ -188,6 +188,11 @@ def _add_run_subparser(
         help="List of test cases/models to run.",
     )
     sub.add_argument(
+        "--function",
+        metavar="FUNCTION",
+        help="Function name to compile/benchmark ({function} template variable).",
+    )
+    sub.add_argument(
         "--target",
         metavar="{model,pixel18,fpga,...}",
         default="model",
@@ -401,7 +406,7 @@ def _handle_run(args: argparse.Namespace) -> int:
     runner = Runner(config=config, workspace=workspace, verbose=verbose)
     try:
         runner.run(
-            targets=args.targets,
+            function=args.function,
             target_device=args.target,
             source=args.source,
             clean=args.clean,
