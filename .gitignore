@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
+.venv/
+
+# Pytest
+.pytest_cache/
+
+# Build artifacts and workspace outputs
+workspace/
+build/
+src/
+
+# Distribution / packaging
+*.egg-info/
+dist/
