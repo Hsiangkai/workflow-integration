@@ -1,0 +1,155 @@
+"""Shell command execution utilities."""
+import logging
+import os
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+class ShellError(Exception):
+    """Raised when a shell command fails."""
+
+    def __init__(
+        self,
+        message: str,
+        returncode: int,
+        stdout: str = "",
+        stderr: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+    def __str__(self) -> str:
+        parts = [super().__str__(), f"Return code: {self.returncode}"]
+        if self.stderr:
+            parts.append(f"Stderr: {self.stderr.strip()}")
+        return "\n".join(parts)
+
+
+def run_command(
+    cmd: list[str] | str,
+    cwd: Path | str | None = None,
+    env: dict[str, str] | None = None,
+    capture: bool = True,
+    check: bool = True,
+    timeout: int | None = None,
+    log_file: Path | str | None = None,
+    verbose: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Execute a shell command with logging.
+
+    Args:
+        cmd: Command as a list of strings or a shell string.
+        cwd: Working directory for the command.
+        env: Environment variables to set (merged with current env).
+        capture: Whether to capture stdout/stderr.
+        check: Whether to raise ShellError on non-zero exit.
+        timeout: Timeout in seconds.
+        log_file: Optional path to write combined output.
+        verbose: Log command output at DEBUG level.
+
+    Returns:
+        CompletedProcess instance with stdout/stderr.
+
+    Raises:
+        ShellError: If check=True and the command exits non-zero.
+    """
+    merged_env: dict[str, str] | None = None
+    if env:
+        merged_env = {**os.environ, **env}
+
+    cmd_str = cmd if isinstance(cmd, str) else " ".join(str(c) for c in cmd)
+    logger.debug("Running: %s", cmd_str)
+    if cwd:
+        logger.debug("  cwd: %s", cwd)
+    if env:
+        logger.debug("  env overrides: %s", env)
+
+    use_shell = isinstance(cmd, str)
+
+    start = time.monotonic()
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=merged_env,
+            capture_output=capture,
+            text=True,
+            timeout=timeout,
+            shell=use_shell,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ShellError(
+            f"Command timed out after {timeout}s: {cmd_str}",
+            returncode=-1,
+            stdout=exc.stdout or "",
+            stderr=exc.stderr or "",
+        ) from exc
+
+    elapsed = time.monotonic() - start
+    logger.debug("  exit=%d  elapsed=%.3fs", result.returncode, elapsed)
+
+    if verbose and result.stdout:
+        for line in result.stdout.splitlines():
+            logger.debug("  stdout: %s", line)
+    if verbose and result.stderr:
+        for line in result.stderr.splitlines():
+            logger.debug("  stderr: %s", line)
+
+    if log_file is not None:
+        log_path = Path(log_file)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("w", encoding="utf-8") as fh:
+            fh.write(f"Command: {cmd_str}\n")
+            if cwd:
+                fh.write(f"CWD: {cwd}\n")
+            fh.write(f"Exit code: {result.returncode}\n")
+            fh.write(f"Elapsed: {elapsed:.3f}s\n")
+            fh.write("\n--- STDOUT ---\n")
+            fh.write(result.stdout or "")
+            fh.write("\n--- STDERR ---\n")
+            fh.write(result.stderr or "")
+
+    if check and result.returncode != 0:
+        raise ShellError(
+            f"Command failed (exit {result.returncode}): {cmd_str}",
+            returncode=result.returncode,
+            stdout=result.stdout or "",
+            stderr=result.stderr or "",
+        )
+
+    return result
+
+
+def parse_env_string(env_str: str) -> dict[str, str]:
+    """Parse a space-separated KEY=VALUE environment string.
+
+    Args:
+        env_str: String like "CC=gcc CXX=g++ CFLAGS=-O2".
+
+    Returns:
+        Dict of environment variable names to values.
+
+    Examples:
+        >>> parse_env_string("CC=gcc CXX=g++")
+        {'CC': 'gcc', 'CXX': 'g++'}
+        >>> parse_env_string("")
+        {}
+    """
+    result: dict[str, str] = {}
+    if not env_str or not env_str.strip():
+        return result
+
+    for token in env_str.split():
+        if "=" in token:
+            key, _, value = token.partition("=")
+            result[key.strip()] = value.strip()
+        else:
+            logger.warning("Ignoring malformed env token (no '='): %r", token)
+
+    return result

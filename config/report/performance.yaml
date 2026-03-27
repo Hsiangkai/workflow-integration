@@ -1,0 +1,16 @@
+name: performance
+description: Detailed performance comparison report
+metrics:
+  - name: wall_time
+    key: Wall Time
+    unit: ms
+  - name: user_time
+    key: User Time
+    unit: ms
+  - name: instructions
+    key: Instructions
+    unit: count
+baseline: default
+digits_separator: ","
+format: markdown
+show_improvement: true

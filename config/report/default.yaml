@@ -1,0 +1,11 @@
+name: default
+description: Default performance report
+metrics:
+  - name: wall_time
+    key: Wall Time
+    unit: ms
+  - name: user_time
+    key: User Time
+    unit: ms
+digits_separator: ","
+format: markdown

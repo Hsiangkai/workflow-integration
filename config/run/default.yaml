@@ -1,0 +1,22 @@
+name: default
+description: Default MLIR optimization run
+tool:
+  binary: build/llvm/bin/mlir-opt
+  timing_flag: --mlir-timing
+
+test_cases:
+  - name: matmul
+    source: examples/mlir/matmul.mlir
+    passes:
+      - --convert-linalg-to-loops
+      - --lower-affine
+      - --convert-scf-to-cf
+  - name: conv2d
+    source: examples/mlir/conv2d.mlir
+    passes:
+      - --convert-linalg-to-loops
+      - --lower-affine
+
+output:
+  format: mlir
+  verify: true
