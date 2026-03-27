@@ -1,0 +1,70 @@
+# mlrun.yaml — Project-level workflow configuration
+# Place this file in your project directory alongside mlrun.py (or any parent).
+# Settings here act as project defaults; CLI flags always take priority.
+#
+# Usage:
+#   mlrun.py build               # uses defaults.build_config, sources.iree URL
+#   mlrun.py --workspace /tmp/ws run --run-config matmul-O3-simd
+
+version: 1
+
+# ---------------------------------------------------------------------------
+# Source repositories
+# ---------------------------------------------------------------------------
+# Named sources used by build config steps (via source_name: <key>).
+# Centralises URLs/branches so you don't have to edit each build YAML.
+# CLI flags --git-url / --git-branch / --git-commit still override these.
+sources:
+  iree:
+    url: https://github.com/iree-org/iree.git
+    branch: main
+    # commit: ""    # optional: pin to a specific SHA
+    recurse_submodules: true
+
+  iree-fork:
+    # Example: use a personal or org fork
+    url: https://github.com/myorg/iree.git
+    branch: main
+    recurse_submodules: true
+
+# ---------------------------------------------------------------------------
+# Workspace
+# ---------------------------------------------------------------------------
+# Default workspace root. Relative paths are resolved from the directory
+# that contains this mlrun.yaml file (not from CWD).
+# Overridden by --workspace on the CLI.
+workspace: ./workspace
+
+# ---------------------------------------------------------------------------
+# Build defaults
+# ---------------------------------------------------------------------------
+build:
+  config: iree-cpu       # --build-config default
+  jobs: 8                # --jobs default
+  targets: []            # empty = build all targets in the config
+
+# ---------------------------------------------------------------------------
+# Run defaults
+# ---------------------------------------------------------------------------
+run:
+  config: default        # --run-config default
+  target: local-task     # --target default
+
+# ---------------------------------------------------------------------------
+# Report defaults
+# ---------------------------------------------------------------------------
+report:
+  config: default        # --report-config default
+  target: local-task     # --target default
+  format: markdown       # markdown | csv
+
+# ---------------------------------------------------------------------------
+# Tool binary paths (relative to workspace root)
+# ---------------------------------------------------------------------------
+# These let you point run configs at pre-built binaries without modifying
+# every run config YAML.  Values here are merged into the run config's
+# 'tools' dict (run config values take priority).
+tools:
+  compile: build/iree-cpu/tools/iree-compile
+  run: build/iree-cpu/tools/iree-run-module
+  benchmark: build/iree-cpu/tools/iree-benchmark-module

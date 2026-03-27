@@ -7,6 +7,7 @@ from typing import Any
 import argparse
 
 from mlrun.config.loader import list_configs, load_config, load_config_file
+from mlrun.config.project import load_project_config, resolve_source
 from mlrun.workspace.workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -18,10 +19,24 @@ except ImportError:
     _ARGCOMPLETE_AVAILABLE = False
 
 
-def _resolve_workspace(args: argparse.Namespace) -> Path:
-    """Return the workspace path from --workspace or default to CWD/workspace."""
+def _load_project(args: argparse.Namespace) -> dict[str, Any]:
+    """Load the project config (mlrun.yaml) honoring --project-config."""
+    cfg_path = getattr(args, "project_config", None)
+    return load_project_config(Path(cfg_path) if cfg_path else None)
+
+
+def _resolve_workspace(args: argparse.Namespace, project_cfg: dict[str, Any] | None = None) -> Path:
+    """Return the workspace path.
+
+    Priority: --workspace CLI > mlrun.yaml workspace > CWD/workspace.
+    """
     if getattr(args, "workspace", None):
         return Path(args.workspace)
+    if project_cfg:
+        proj_ws = project_cfg.get("workspace")
+        if proj_ws:
+            # Resolve relative to CWD (where mlrun.yaml lives may differ)
+            return Path(proj_ws)
     return Path.cwd() / "workspace"
 
 
@@ -41,7 +56,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Workspace root directory for build artifacts and run outputs. "
-            "Default: ./workspace (relative to current working directory)."
+            "Default: value from mlrun.yaml, then ./workspace in CWD."
+        ),
+    )
+    parser.add_argument(
+        "--project-config",
+        metavar="FILE",
+        default=None,
+        help=(
+            "Path to project config file (default: auto-discover mlrun.yaml "
+            "by walking up from CWD)."
         ),
     )
 
@@ -284,31 +308,49 @@ def _handle_build(args: argparse.Namespace) -> int:
     verbose: bool = args.verbose
     _configure_logging(verbose)
 
+    project_cfg = _load_project(args)
+
     try:
         config = load_config("build", args.build_config)
     except FileNotFoundError as exc:
         logger.error("Build config not found: %s", exc)
         return 1
 
-    workspace_dir = _resolve_workspace(args)
+    workspace_dir = _resolve_workspace(args, project_cfg)
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
+    # Build git overrides: CLI flags take priority, then mlrun.yaml sources
     git_overrides: dict[str, Any] = {}
-    if args.git_url:
-        git_overrides["url"] = args.git_url
-    if args.git_branch:
-        git_overrides["branch"] = args.git_branch
-    if args.git_commit:
-        git_overrides["commit"] = args.git_commit
     if args.no_clone:
         git_overrides["skip"] = True
+    else:
+        # Determine which source name the first git_clone step references
+        first_clone_step = next(
+            (s for s in config.get("steps", []) if s.get("type") == "git_clone"),
+            None,
+        )
+        source_name: str | None = first_clone_step.get("source_name") if first_clone_step else None
+        if source_name:
+            src_def = resolve_source(project_cfg, source_name)
+            if src_def:
+                git_overrides.update({k: v for k, v in src_def.items() if v})
+                logger.debug("Loaded source '%s' from project config", source_name)
+        # CLI flags always override project config
+        if args.git_url:
+            git_overrides["url"] = args.git_url
+        if args.git_branch:
+            git_overrides["branch"] = args.git_branch
+        if args.git_commit:
+            git_overrides["commit"] = args.git_commit
+
+    jobs: int = args.jobs or project_cfg.get("build", {}).get("jobs", 4)
 
     builder = Builder(config=config, workspace_dir=workspace_dir, verbose=verbose)
     try:
         builder.build(
             targets=args.targets,
             clean=args.clean,
-            jobs=args.jobs,
+            jobs=jobs,
             git_overrides=git_overrides,
         )
     except BuildError as exc:
@@ -332,13 +374,21 @@ def _handle_run(args: argparse.Namespace) -> int:
     verbose: bool = args.verbose
     _configure_logging(verbose)
 
+    project_cfg = _load_project(args)
+
     try:
         config = load_config("run", args.run_config)
     except FileNotFoundError as exc:
         logger.error("Run config not found: %s", exc)
         return 1
 
-    workspace = Workspace(_resolve_workspace(args))
+    # Merge project-level tool paths into the run config (run config wins)
+    proj_tools: dict[str, Any] = project_cfg.get("tools", {})
+    if proj_tools:
+        merged_tools = {**proj_tools, **config.get("tools", {})}
+        config = {**config, "tools": merged_tools}
+
+    workspace = Workspace(_resolve_workspace(args, project_cfg))
 
     extra_opts: dict[str, Any] = {}
     if args.shader_dump:
@@ -379,6 +429,8 @@ def _handle_report(args: argparse.Namespace) -> int:
     verbose: bool = args.verbose
     _configure_logging(verbose)
 
+    project_cfg = _load_project(args)
+
     # Load the first report config (or 'default')
     report_config_name = args.report_config[0] if args.report_config else "default"
     try:
@@ -395,7 +447,7 @@ def _handle_report(args: argparse.Namespace) -> int:
         )
         return 1
 
-    workspace = Workspace(_resolve_workspace(args))
+    workspace = Workspace(_resolve_workspace(args, project_cfg))
     analyzer = Analyzer(workspace=workspace, verbose=verbose)
 
     try:

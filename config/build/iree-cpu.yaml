@@ -6,6 +6,10 @@ description: Build IREE compiler and CPU runtime tools
 steps:
   - name: clone-iree
     type: git_clone
+    # source_name references a named entry in mlrun.yaml sources:
+    # overrides url/branch/recurse_submodules from project config.
+    # You can still set url/branch here as fallback defaults.
+    source_name: iree
     url: https://github.com/iree-org/iree.git
     branch: main
     dest: src/iree

@@ -6,6 +6,7 @@ description: Build IREE compiler and Vulkan GPU runtime tools
 steps:
   - name: clone-iree
     type: git_clone
+    source_name: iree
     url: https://github.com/iree-org/iree.git
     branch: main
     dest: src/iree
