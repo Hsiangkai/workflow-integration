@@ -242,7 +242,7 @@ class Runner:
                     log_file=log_file,
                     verbose=self.verbose,
                     stream=not capture_output,
-                    stream_stderr=capture_output,
+                    stream_stderr=False,
                 )
                 exit_code = result.returncode
 
