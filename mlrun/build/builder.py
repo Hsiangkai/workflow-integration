@@ -50,6 +50,7 @@ class Builder:
         targets: list[str] | None = None,
         clean: bool = False,
         jobs: int = 4,
+        git_overrides: dict[str, Any] | None = None,
     ) -> None:
         """Execute all build steps from the config.
 
@@ -57,10 +58,17 @@ class Builder:
             targets: Specific build targets to build. If None, build all.
             clean: If True, remove the build directory first.
             jobs: Number of parallel jobs for build tools.
+            git_overrides: CLI overrides applied to the first ``git_clone`` step:
+                - ``url``    — override repository URL
+                - ``branch`` — override branch/tag
+                - ``commit`` — check out this commit SHA after cloning
+                - ``skip``   — skip the clone step entirely (use existing source)
 
         Raises:
             BuildError: On step failure.
         """
+        git_overrides = git_overrides or {}
+
         if clean and self.build_root.exists():
             logger.info("Cleaning build directory: %s", self.build_root)
             shutil.rmtree(self.build_root)
@@ -74,6 +82,7 @@ class Builder:
         for k, v in self.config.get("environment", {}).items():
             global_env[str(k)] = str(v)
 
+        first_clone_seen = False
         for step in steps:
             step_type: str = step.get("type", "")
             step_name: str = step.get("name", step_type)
@@ -82,7 +91,19 @@ class Builder:
             try:
                 match step_type:
                     case "git_clone":
-                        self._step_git_clone(step, global_env)
+                        effective_step = dict(step)
+                        if not first_clone_seen and git_overrides:
+                            first_clone_seen = True
+                            if git_overrides.get("skip"):
+                                logger.info("Skipping clone step (--no-clone).")
+                                continue
+                            if "url" in git_overrides:
+                                effective_step["url"] = git_overrides["url"]
+                                logger.info("  URL overridden: %s", git_overrides["url"])
+                            if "branch" in git_overrides:
+                                effective_step["branch"] = git_overrides["branch"]
+                                logger.info("  Branch overridden: %s", git_overrides["branch"])
+                        self._step_git_clone(effective_step, global_env, git_overrides)
                     case "cmake":
                         self._step_cmake(step, global_env, targets, jobs)
                     case "script":
@@ -106,13 +127,16 @@ class Builder:
         self,
         step: dict[str, Any],
         global_env: dict[str, str],
+        git_overrides: dict[str, Any] | None = None,
     ) -> None:
         """Handle a git_clone step.
 
         Args:
-            step: Step configuration dict.
+            step: Step configuration dict (may already have overrides merged in).
             global_env: Inherited environment variables.
+            git_overrides: Optional overrides; used here only for ``commit`` pinning.
         """
+        git_overrides = git_overrides or {}
         url: str = step["url"]
         dest_rel: str = step.get("dest", "src/repo")
         branch: str | None = step.get("branch")
@@ -122,6 +146,9 @@ class Builder:
         dest = self.workspace_dir / dest_rel
         if dest.exists() and skip_if_exists:
             logger.info("Skipping clone, destination exists: %s", dest)
+            # Still honour commit pinning even on an existing clone
+            if git_overrides.get("commit"):
+                self._checkout_commit(dest, git_overrides["commit"], global_env)
             return
 
         cmd: list[str] = ["git", "clone"]
@@ -133,6 +160,30 @@ class Builder:
 
         dest.parent.mkdir(parents=True, exist_ok=True)
         run_command(cmd, cwd=self.workspace_dir, env=global_env or None, verbose=self.verbose)
+
+        if git_overrides.get("commit"):
+            self._checkout_commit(dest, git_overrides["commit"], global_env)
+
+    def _checkout_commit(
+        self,
+        repo_dir: Path,
+        commit: str,
+        env: dict[str, str],
+    ) -> None:
+        """Check out a specific commit in the given repo directory.
+
+        Args:
+            repo_dir: Path to the git repository.
+            commit: Commit SHA or ref to check out.
+            env: Environment variables for the git command.
+        """
+        logger.info("Pinning to commit: %s in %s", commit, repo_dir)
+        run_command(
+            ["git", "checkout", commit],
+            cwd=repo_dir,
+            env=env or None,
+            verbose=self.verbose,
+        )
 
     def _step_cmake(
         self,

@@ -82,8 +82,35 @@ def _add_build_subparser(
     sub.add_argument(
         "--targets",
         nargs="+",
-        metavar="{mlir-opt,clang,llc,...}",
+        metavar="{iree-compile,iree-run-module,iree-benchmark-module,all}",
         help="List of targets to build.",
+    )
+    # Git source overrides — applied to the first git_clone step in the config
+    sub.add_argument(
+        "--git-url",
+        metavar="URL",
+        help=(
+            "Override the git repository URL for the source clone step. "
+            "Useful for pointing at a fork or mirror."
+        ),
+    )
+    sub.add_argument(
+        "--git-branch",
+        metavar="BRANCH",
+        help="Override the git branch (or tag) to clone.",
+    )
+    sub.add_argument(
+        "--git-commit",
+        metavar="COMMIT",
+        help=(
+            "Pin to a specific commit SHA after cloning. "
+            "The repo is cloned normally then checked out to this commit."
+        ),
+    )
+    sub.add_argument(
+        "--no-clone",
+        action="store_true",
+        help="Skip the git clone step (use the existing source directory).",
     )
     sub.add_argument(
         "--clean",
@@ -266,12 +293,23 @@ def _handle_build(args: argparse.Namespace) -> int:
     workspace_dir = _resolve_workspace(args)
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
+    git_overrides: dict[str, Any] = {}
+    if args.git_url:
+        git_overrides["url"] = args.git_url
+    if args.git_branch:
+        git_overrides["branch"] = args.git_branch
+    if args.git_commit:
+        git_overrides["commit"] = args.git_commit
+    if args.no_clone:
+        git_overrides["skip"] = True
+
     builder = Builder(config=config, workspace_dir=workspace_dir, verbose=verbose)
     try:
         builder.build(
             targets=args.targets,
             clean=args.clean,
             jobs=args.jobs,
+            git_overrides=git_overrides,
         )
     except BuildError as exc:
         logger.error("Build failed: %s", exc)

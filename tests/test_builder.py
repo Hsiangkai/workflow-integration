@@ -269,3 +269,62 @@ class TestBuildError:
             mock_run.side_effect = ShellError("fail", returncode=1)
             with pytest.raises(BuildError):
                 _make_builder(cfg, tmp_path).build()
+
+
+class TestGitOverrides:
+    def _clone_cfg(self, tmp_path) -> dict:
+        return {
+            "name": "test",
+            "build_dir": "build",
+            "steps": [
+                {
+                    "name": "clone",
+                    "type": "git_clone",
+                    "url": "https://github.com/iree-org/iree.git",
+                    "branch": "main",
+                    "dest": "src/iree",
+                    "recurse_submodules": False,
+                    "skip_if_exists": False,
+                }
+            ],
+        }
+
+    def test_git_url_override(self, tmp_path) -> None:
+        cfg = self._clone_cfg(tmp_path)
+        with patch("mlrun.build.builder.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            _make_builder(cfg, tmp_path).build(
+                git_overrides={"url": "https://github.com/myfork/iree.git"}
+            )
+        cmd = mock_run.call_args_list[0][0][0]
+        assert "https://github.com/myfork/iree.git" in cmd
+
+    def test_git_branch_override(self, tmp_path) -> None:
+        cfg = self._clone_cfg(tmp_path)
+        with patch("mlrun.build.builder.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            _make_builder(cfg, tmp_path).build(
+                git_overrides={"branch": "my-feature-branch"}
+            )
+        cmd = mock_run.call_args_list[0][0][0]
+        assert "--branch" in cmd
+        idx = cmd.index("--branch")
+        assert cmd[idx + 1] == "my-feature-branch"
+
+    def test_git_commit_pin_calls_checkout(self, tmp_path) -> None:
+        cfg = self._clone_cfg(tmp_path)
+        with patch("mlrun.build.builder.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            _make_builder(cfg, tmp_path).build(
+                git_overrides={"commit": "abc123def456"}
+            )
+        # Second call should be git checkout abc123...
+        checkout_cmd = mock_run.call_args_list[1][0][0]
+        assert checkout_cmd == ["git", "checkout", "abc123def456"]
+
+    def test_no_clone_skips_git_step(self, tmp_path) -> None:
+        cfg = self._clone_cfg(tmp_path)
+        with patch("mlrun.build.builder.run_command") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            _make_builder(cfg, tmp_path).build(git_overrides={"skip": True})
+        mock_run.assert_not_called()
