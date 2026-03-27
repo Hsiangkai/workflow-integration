@@ -11,12 +11,12 @@ from mlrun.workspace.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
-# Default workspace location relative to the package root (two levels up from cli.py)
-_PACKAGE_ROOT = Path(__file__).parent.parent
 
-
-def _workspace_dir() -> Path:
-    return _PACKAGE_ROOT / "workspace"
+def _resolve_workspace(args: argparse.Namespace) -> Path:
+    """Return the workspace path from --workspace or default to CWD/workspace."""
+    if getattr(args, "workspace", None):
+        return Path(args.workspace)
+    return Path.cwd() / "workspace"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +28,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mlrun.py",
         description="Compiler workflow integration tool.",
+    )
+    parser.add_argument(
+        "--workspace",
+        metavar="DIR",
+        default=None,
+        help=(
+            "Workspace root directory for build artifacts and run outputs. "
+            "Default: ./workspace (relative to current working directory)."
+        ),
     )
 
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
@@ -248,7 +257,7 @@ def _handle_build(args: argparse.Namespace) -> int:
         logger.error("Build config not found: %s", exc)
         return 1
 
-    workspace_dir = _workspace_dir()
+    workspace_dir = _resolve_workspace(args)
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
     builder = Builder(config=config, workspace_dir=workspace_dir, verbose=verbose)
@@ -285,7 +294,7 @@ def _handle_run(args: argparse.Namespace) -> int:
         logger.error("Run config not found: %s", exc)
         return 1
 
-    workspace = Workspace(_workspace_dir())
+    workspace = Workspace(_resolve_workspace(args))
 
     extra_opts: dict[str, Any] = {}
     if args.shader_dump:
@@ -342,7 +351,7 @@ def _handle_report(args: argparse.Namespace) -> int:
         )
         return 1
 
-    workspace = Workspace(_workspace_dir())
+    workspace = Workspace(_resolve_workspace(args))
     analyzer = Analyzer(workspace=workspace, verbose=verbose)
 
     try:
