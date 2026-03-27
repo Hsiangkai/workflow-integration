@@ -34,7 +34,7 @@ class Builder:
         verbose: bool = False,
     ) -> None:
         self.config = config
-        self.workspace_dir = Path(workspace_dir)
+        self.workspace_dir = Path(workspace_dir).resolve()
         self.verbose = verbose
 
         # Resolve the build root from config or default to workspace_dir/build
@@ -143,7 +143,7 @@ class Builder:
         recurse: bool = step.get("recurse_submodules", False)
         skip_if_exists: bool = step.get("skip_if_exists", True)
 
-        dest = self.workspace_dir / dest_rel
+        dest = (self.workspace_dir / dest_rel).resolve()
         if dest.exists() and skip_if_exists:
             logger.info("Skipping clone, destination exists: %s", dest)
             # Still honour commit pinning even on an existing clone
@@ -159,7 +159,7 @@ class Builder:
         cmd += [url, str(dest)]
 
         dest.parent.mkdir(parents=True, exist_ok=True)
-        run_command(cmd, cwd=self.workspace_dir, env=global_env or None, verbose=self.verbose, stream=True)
+        run_command(cmd, env=global_env or None, verbose=self.verbose, stream=True)
 
         if git_overrides.get("commit"):
             self._checkout_commit(dest, git_overrides["commit"], global_env)
@@ -200,8 +200,8 @@ class Builder:
             requested_targets: User-requested build targets (may filter step targets).
             jobs: Parallel job count.
         """
-        src_dir = self.workspace_dir / step["src_dir"]
-        build_dir = self.workspace_dir / step["build_dir"]
+        src_dir = (self.workspace_dir / step["src_dir"]).resolve()
+        build_dir = (self.workspace_dir / step["build_dir"]).resolve()
         build_type: str = step.get("build_type", "Release")
         generator: str = step.get("generator", "Ninja")
         cmake_flags: list[str] = step.get("cmake_flags", [])
@@ -276,7 +276,7 @@ class Builder:
         script: str = step["script"]
         args: list[str] = [str(a) for a in step.get("args", [])]
         cwd_rel: str | None = step.get("cwd")
-        cwd = self.workspace_dir / cwd_rel if cwd_rel else self.workspace_dir
+        cwd = (self.workspace_dir / cwd_rel).resolve() if cwd_rel else self.workspace_dir.resolve()
 
         step_env: dict[str, str] = {**global_env}
         for k, v in step.get("environment", {}).items():
