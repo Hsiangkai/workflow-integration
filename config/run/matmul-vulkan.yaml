@@ -21,7 +21,8 @@ test_cases:
           - "{source}"
           - --iree-hal-target-backends={backend}
           - --iree-input-type=linalg-on-tensors
-          - -o {outputs_dir}/{name}.vmfb
+          - -o
+          - "{outputs_dir}/{name}.vmfb"
       - stage: benchmark
         tool: "{benchmark}"
         args:
@@ -43,7 +44,8 @@ test_cases:
           - "{source}"
           - --iree-hal-target-backends={backend}
           - --iree-input-type=linalg-on-tensors
-          - -o {outputs_dir}/{name}.vmfb
+          - -o
+          - "{outputs_dir}/{name}.vmfb"
       - stage: benchmark
         tool: "{benchmark}"
         args:

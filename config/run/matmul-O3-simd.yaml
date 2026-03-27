@@ -27,7 +27,8 @@ test_cases:
           - --iree-llvmcpu-target-cpu-features=host
           - --iree-opt-level=O3
           - --iree-llvmcpu-enable-ukernels=all
-          - -o {outputs_dir}/{name}.vmfb
+          - -o
+          - "{outputs_dir}/{name}.vmfb"
       - stage: benchmark
         tool: "{benchmark}"
         args:
@@ -53,7 +54,8 @@ test_cases:
           - --iree-llvmcpu-target-cpu-features=host
           - --iree-opt-level=O3
           - --iree-llvmcpu-enable-ukernels=all
-          - -o {outputs_dir}/{name}.vmfb
+          - -o
+          - "{outputs_dir}/{name}.vmfb"
       - stage: benchmark
         tool: "{benchmark}"
         args:

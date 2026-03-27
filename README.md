@@ -235,7 +235,8 @@ test_cases:
         args:
           - "{source}"
           - --iree-hal-target-backends={backend}
-          - -o {outputs_dir}/{name}.vmfb
+          - -o
+          - "{outputs_dir}/{name}.vmfb"
       - stage: benchmark
         tool: "{benchmark}"
         args:
