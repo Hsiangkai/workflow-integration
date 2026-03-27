@@ -1,0 +1,152 @@
+#compdef mlrun.py
+# Zsh tab-completion for mlrun.py
+# Installation (choose one):
+#   1. Recommended — run setup.sh once; it registers argcomplete automatically.
+#   2. Manual (this file): copy to a directory on $fpath, e.g.:
+#        mkdir -p ~/.zsh/completions
+#        cp completions/_mlrun ~/.zsh/completions/_mlrun
+#        echo 'fpath=(~/.zsh/completions $fpath)' >> ~/.zshrc
+#        echo 'autoload -Uz compinit && compinit' >> ~/.zshrc
+
+_mlrun_script_dir() {
+  # Locate the directory where mlrun.py lives.
+  # Adjust this if you install mlrun.py outside the repo.
+  local script
+  script="$(command -v mlrun.py 2>/dev/null)"
+  if [[ -x "$script" ]]; then
+    echo "${script:h}"
+  else
+    echo "${0:h:h}"  # two levels up from this completion file
+  fi
+}
+
+_mlrun_configs() {
+  local kind="$1"
+  local dir
+  dir="$(_mlrun_script_dir)/config/${kind}"
+  if [[ -d "$dir" ]]; then
+    local -a names
+    names=( "${dir}"/*.yaml(N:t:r) )
+    _describe "${kind} config" names
+  fi
+}
+
+_mlrun_build_targets() {
+  local -a targets
+  targets=(
+    'iree-compile:IREE compiler binary'
+    'iree-run-module:IREE module runner'
+    'iree-benchmark-module:IREE benchmark tool'
+    'all:All tools'
+  )
+  _describe 'build target' targets
+}
+
+_mlrun_run_targets() {
+  # Derive test case names from the chosen run config
+  local dir
+  dir="$(_mlrun_script_dir)/config/run"
+  # Try to read the run config from the current word list
+  local cfg="default"
+  local w
+  for w in "${words[@]}"; do
+    if [[ "$w" != --* && "$w" != "run" && "$w" != "mlrun.py" ]]; then
+      cfg="$w"
+    fi
+  done
+  # Fall back: list configs as targets
+  _mlrun_configs "run"
+}
+
+_mlrun_devices() {
+  local -a devices
+  devices=(
+    'local-task:CPU via IREE task scheduler'
+    'local-sync:CPU synchronous'
+    'vulkan:GPU via Vulkan'
+    'cuda:GPU via CUDA'
+    'metal:GPU via Metal (macOS)'
+  )
+  _describe 'target device' devices
+}
+
+_mlrun() {
+  local context state state_descr line
+  typeset -A opt_args
+
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[show help and exit]' \
+    '--workspace[workspace root directory]:directory:_files -/' \
+    '1: :->command' \
+    '*: :->args'
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'build:Build tools from source (git clone + cmake)'
+        'run:Compile and benchmark ML models'
+        'report:Generate performance comparison reports'
+      )
+      _describe 'command' commands
+      ;;
+
+    args)
+      case ${words[2]} in
+        build)
+          _arguments \
+            '(-h --help)'{-h,--help}'[show help]' \
+            '--build-config[build configuration name]:config:->build_configs' \
+            '--targets[targets to build]:target:->build_targets' \
+            '--clean[clean build directory before building]' \
+            '--jobs[parallel job count]:jobs:(1 4 8 16 32 64)' \
+            '--verbose[verbose output]'
+          case $state in
+            build_configs) _mlrun_configs "build" ;;
+            build_targets) _mlrun_build_targets ;;
+          esac
+          ;;
+
+        run)
+          _arguments \
+            '(-h --help)'{-h,--help}'[show help]' \
+            '--run-config[run configuration name]:config:->run_configs' \
+            '--targets[test cases to run]:target:->run_targets' \
+            '--target[device to run on]:device:->devices' \
+            '--source[override source file]:file:_files' \
+            '--no-auto-tuning[disable auto-tuning]' \
+            '--rf-dump[dump sector flow information]' \
+            '--shader-dump[path to reference tensors]:file:_files' \
+            '--clean[clean run directory before running]' \
+            '--clean-data[clean outputs directory only]' \
+            '--verbose[verbose output]'
+          case $state in
+            run_configs)  _mlrun_configs "run" ;;
+            run_targets)  _mlrun_run_targets ;;
+            devices)      _mlrun_devices ;;
+          esac
+          ;;
+
+        report)
+          _arguments \
+            '(-h --help)'{-h,--help}'[show help]' \
+            '--run-configs[run configs to compare]:config:->run_configs' \
+            '--report-config[report configuration]:config:->report_configs' \
+            '--target[device to report on]:device:->devices' \
+            '--digits-separator[thousands separator]:sep:(, _ " ")' \
+            '--source[source file filter]:file:_files' \
+            '--raw-data[include raw values in addition to improvement %]' \
+            '--out[output file (.md or .csv)]:file:_files' \
+            '--verbose[verbose output]'
+          case $state in
+            run_configs)    _mlrun_configs "run" ;;
+            report_configs) _mlrun_configs "report" ;;
+            devices)        _mlrun_devices ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_mlrun "$@"

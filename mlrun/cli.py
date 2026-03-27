@@ -11,6 +11,12 @@ from mlrun.workspace.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
+try:
+    import argcomplete
+    _ARGCOMPLETE_AVAILABLE = True
+except ImportError:
+    _ARGCOMPLETE_AVAILABLE = False
+
 
 def _resolve_workspace(args: argparse.Namespace) -> Path:
     """Return the workspace path from --workspace or default to CWD/workspace."""
@@ -59,7 +65,7 @@ def _add_build_subparser(
 
     sub = subparsers.add_parser(
         "build",
-        help="Build LLVM/MLIR tools from source.",
+        help="Build IREE tools from source.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub.add_argument(
@@ -105,7 +111,7 @@ def _add_run_subparser(
 
     sub = subparsers.add_parser(
         "run",
-        help="Run MLIR compilation test cases.",
+        help="Compile and benchmark ML models.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub.add_argument(
@@ -397,6 +403,8 @@ def _configure_logging(verbose: bool) -> None:
 def main() -> None:
     """Parse arguments and dispatch to the appropriate handler."""
     parser = build_parser()
+    if _ARGCOMPLETE_AVAILABLE:
+        argcomplete.autocomplete(parser)
     args = parser.parse_args()
 
     if args.command is None:
