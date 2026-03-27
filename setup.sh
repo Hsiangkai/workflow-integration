@@ -5,6 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_DIR="$SCRIPT_DIR/.venv"
+MLRUN="$SCRIPT_DIR/mlrun.py"
 
 echo "==> Creating virtual environment at $VENV_DIR"
 python3 -m venv "$VENV_DIR"
@@ -13,40 +14,50 @@ echo "==> Installing dependencies"
 "$VENV_DIR/bin/pip" install --upgrade pip -q
 "$VENV_DIR/bin/pip" install -r "$SCRIPT_DIR/requirements.txt" -q
 
+# Absolute path to register-python-argcomplete inside the venv
+REGISTER="$VENV_DIR/bin/register-python-argcomplete"
+
 echo "==> Registering shell completion"
-# Detect shell
 SHELL_NAME="$(basename "${SHELL:-bash}")"
 
 case "$SHELL_NAME" in
   zsh)
-    COMPLETION_LINE='eval "$(register-python-argcomplete mlrun.py)"'
     RC_FILE="$HOME/.zshrc"
     ;;
   bash)
-    COMPLETION_LINE='eval "$(register-python-argcomplete mlrun.py)"'
     RC_FILE="$HOME/.bashrc"
     ;;
   *)
-    echo "  Shell '$SHELL_NAME' not auto-configured. Run manually:"
-    echo '  eval "$(register-python-argcomplete mlrun.py)"'
-    COMPLETION_LINE=""
+    echo "  Shell '$SHELL_NAME' not auto-configured. Add this to your shell rc manually:"
+    echo "  eval \"\$($REGISTER $MLRUN)\""
     RC_FILE=""
     ;;
 esac
 
-if [[ -n "$COMPLETION_LINE" && -n "$RC_FILE" ]]; then
-  if grep -qF "register-python-argcomplete mlrun.py" "$RC_FILE" 2>/dev/null; then
-    echo "  Completion already registered in $RC_FILE"
-  else
-    {
-      echo ""
-      echo "# mlrun.py shell completion"
-      echo "$COMPLETION_LINE"
-    } >> "$RC_FILE"
-    echo "  Registered in $RC_FILE — restart your shell or run: source $RC_FILE"
+# The eval line uses absolute paths so it works from any directory
+COMPLETION_LINE="eval \"\$($REGISTER $MLRUN)\""
+
+if [[ -n "$RC_FILE" ]]; then
+  # Remove any old (possibly broken) mlrun completion lines first
+  if grep -q "register-python-argcomplete.*mlrun" "$RC_FILE" 2>/dev/null; then
+    echo "  Removing old completion entry from $RC_FILE"
+    # Use a temp file to avoid in-place issues on macOS
+    grep -v "register-python-argcomplete.*mlrun\|# mlrun.py shell completion" \
+      "$RC_FILE" > "${RC_FILE}.tmp" && mv "${RC_FILE}.tmp" "$RC_FILE"
   fi
+
+  {
+    echo ""
+    echo "# mlrun.py shell completion"
+    echo "$COMPLETION_LINE"
+  } >> "$RC_FILE"
+  echo "  Registered in $RC_FILE"
+  echo "  Reload with: source $RC_FILE"
 fi
 
 echo ""
-echo "Done. Activate the environment with:"
+echo "Done. To use mlrun.py from any directory, add it to PATH:"
+echo "  export PATH=\"$SCRIPT_DIR:\$PATH\""
+echo ""
+echo "Or activate the venv manually:"
 echo "  source $VENV_DIR/bin/activate"

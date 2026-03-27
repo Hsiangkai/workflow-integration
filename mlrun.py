@@ -3,19 +3,23 @@
 """Compiler workflow integration tool.
 
 Shell completion setup (one-time):
-    source setup.sh          # creates .venv and registers tab completion
-    # — or manually —
-    eval "$(register-python-argcomplete mlrun.py)"
+    source setup.sh
 """
 import sys
 from pathlib import Path
 
-# Prefer the project's own .venv if it exists
 _here = Path(__file__).parent.resolve()
-_venv_python = _here / ".venv" / "bin" / "python3"
-if _venv_python.exists() and Path(sys.executable).resolve() != _venv_python.resolve():
-    import subprocess
-    sys.exit(subprocess.call([str(_venv_python)] + sys.argv))
+
+# If a .venv exists, prepend its site-packages to sys.path so that
+# pyyaml and argcomplete are importable without requiring the user to
+# activate the venv manually.  We do NOT re-exec (which would break
+# argcomplete's fd-based IPC); we just extend the import search path.
+_venv_site = _here / ".venv" / "lib"
+if _venv_site.exists():
+    import glob as _glob
+    for _sp in _glob.glob(str(_venv_site / "python*/site-packages")):
+        if _sp not in sys.path:
+            sys.path.insert(0, _sp)
 
 sys.path.insert(0, str(_here))
 
