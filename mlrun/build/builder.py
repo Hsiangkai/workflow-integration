@@ -159,7 +159,7 @@ class Builder:
         cmd += [url, str(dest)]
 
         dest.parent.mkdir(parents=True, exist_ok=True)
-        run_command(cmd, cwd=self.workspace_dir, env=global_env or None, verbose=self.verbose)
+        run_command(cmd, cwd=self.workspace_dir, env=global_env or None, verbose=self.verbose, stream=True)
 
         if git_overrides.get("commit"):
             self._checkout_commit(dest, git_overrides["commit"], global_env)
@@ -226,6 +226,7 @@ class Builder:
             cwd=build_dir,
             env=step_env or None,
             verbose=self.verbose,
+            stream=True,
         )
 
         # Determine which build targets to pass to cmake --build
@@ -258,6 +259,7 @@ class Builder:
             cwd=build_dir,
             env=step_env or None,
             verbose=self.verbose,
+            stream=True,
         )
 
     def _step_script(
@@ -286,4 +288,5 @@ class Builder:
             cwd=cwd,
             env=step_env or None,
             verbose=self.verbose,
+            stream=True,
         )

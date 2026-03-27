@@ -11,8 +11,8 @@ __pycache__/
 
 # Build artifacts and workspace outputs
 workspace/
-build/
-src/
+/build/
+/src/
 
 # Distribution / packaging
 *.egg-info/

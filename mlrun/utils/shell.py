@@ -2,9 +2,10 @@
 import logging
 import os
 import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -40,21 +41,29 @@ def run_command(
     timeout: int | None = None,
     log_file: Path | str | None = None,
     verbose: bool = False,
+    stream: bool = False,
+    stream_stderr: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    """Execute a shell command with logging.
+    """Execute a shell command, optionally streaming output to the terminal.
 
     Args:
         cmd: Command as a list of strings or a shell string.
         cwd: Working directory for the command.
         env: Environment variables to set (merged with current env).
-        capture: Whether to capture stdout/stderr.
+        capture: Whether to capture stdout/stderr (ignored when stream=True;
+            both are always captured for the return value and log file).
         check: Whether to raise ShellError on non-zero exit.
         timeout: Timeout in seconds.
         log_file: Optional path to write combined output.
-        verbose: Log command output at DEBUG level.
+        verbose: Log command at DEBUG level.
+        stream: Stream *both* stdout and stderr to the terminal in real-time
+            while also capturing them.  Use for long-running build steps.
+        stream_stderr: Stream only stderr to the terminal while capturing
+            stdout silently.  Use for benchmark steps where stdout is
+            structured data (JSON) but stderr shows progress.
 
     Returns:
-        CompletedProcess instance with stdout/stderr.
+        CompletedProcess with stdout/stderr strings.
 
     Raises:
         ShellError: If check=True and the command exits non-zero.
@@ -73,33 +82,39 @@ def run_command(
     use_shell = isinstance(cmd, str)
 
     start = time.monotonic()
-    try:
-        result = subprocess.run(
-            cmd,
+
+    if stream or stream_stderr:
+        result = _run_streaming(
+            cmd=cmd,
+            cmd_str=cmd_str,
             cwd=cwd,
-            env=merged_env,
-            capture_output=capture,
-            text=True,
+            merged_env=merged_env,
+            use_shell=use_shell,
             timeout=timeout,
-            shell=use_shell,
+            stream_stdout=stream,
+            stream_stderr=stream or stream_stderr,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise ShellError(
-            f"Command timed out after {timeout}s: {cmd_str}",
-            returncode=-1,
-            stdout=exc.stdout or "",
-            stderr=exc.stderr or "",
-        ) from exc
+    else:
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=cwd,
+                env=merged_env,
+                capture_output=capture,
+                text=True,
+                timeout=timeout,
+                shell=use_shell,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ShellError(
+                f"Command timed out after {timeout}s: {cmd_str}",
+                returncode=-1,
+                stdout=exc.stdout or "",
+                stderr=exc.stderr or "",
+            ) from exc
 
     elapsed = time.monotonic() - start
     logger.debug("  exit=%d  elapsed=%.3fs", result.returncode, elapsed)
-
-    if verbose and result.stdout:
-        for line in result.stdout.splitlines():
-            logger.debug("  stdout: %s", line)
-    if verbose and result.stderr:
-        for line in result.stderr.splitlines():
-            logger.debug("  stderr: %s", line)
 
     if log_file is not None:
         log_path = Path(log_file)
@@ -124,6 +139,100 @@ def run_command(
         )
 
     return result
+
+
+def _run_streaming(
+    cmd: list[str] | str,
+    cmd_str: str,
+    cwd: Path | str | None,
+    merged_env: dict[str, str] | None,
+    use_shell: bool,
+    timeout: int | None,
+    stream_stdout: bool,
+    stream_stderr: bool,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command, streaming stdout and/or stderr to the terminal in real-time.
+
+    Both streams are always captured and returned in the CompletedProcess
+    result; streaming only controls whether they are also printed live.
+
+    Args:
+        cmd: Raw command.
+        cmd_str: Human-readable command string (for error messages).
+        cwd: Working directory.
+        merged_env: Full environment dict (already merged with os.environ).
+        use_shell: Whether to run via the shell.
+        timeout: Optional timeout in seconds.
+        stream_stdout: Print stdout lines to sys.stdout as they arrive.
+        stream_stderr: Print stderr lines to sys.stderr as they arrive.
+
+    Returns:
+        CompletedProcess with captured stdout and stderr.
+
+    Raises:
+        ShellError: On timeout.
+    """
+    stdout_lines: list[str] = []
+    stderr_lines: list[str] = []
+
+    def _reader(pipe, lines: list[str], dest, do_stream: bool) -> None:
+        for line in pipe:
+            lines.append(line)
+            if do_stream:
+                dest.write(line)
+                dest.flush()
+
+    try:
+        with subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=merged_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            shell=use_shell,
+            bufsize=1,
+        ) as proc:
+            t_out = threading.Thread(
+                target=_reader,
+                args=(proc.stdout, stdout_lines, sys.stdout, stream_stdout),
+                daemon=True,
+            )
+            t_err = threading.Thread(
+                target=_reader,
+                args=(proc.stderr, stderr_lines, sys.stderr, stream_stderr),
+                daemon=True,
+            )
+            t_out.start()
+            t_err.start()
+
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                t_out.join()
+                t_err.join()
+                raise ShellError(
+                    f"Command timed out after {timeout}s: {cmd_str}",
+                    returncode=-1,
+                    stdout="".join(stdout_lines),
+                    stderr="".join(stderr_lines),
+                )
+
+            t_out.join()
+            t_err.join()
+
+            return subprocess.CompletedProcess(
+                args=cmd,
+                returncode=proc.returncode,
+                stdout="".join(stdout_lines),
+                stderr="".join(stderr_lines),
+            )
+    except FileNotFoundError as exc:
+        raise ShellError(
+            f"Command not found: {cmd_str}",
+            returncode=127,
+        ) from exc
 
 
 def parse_env_string(env_str: str) -> dict[str, str]:

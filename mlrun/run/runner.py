@@ -224,6 +224,8 @@ class Runner:
                     check=False,
                     log_file=log_file,
                     verbose=self.verbose,
+                    stream=not capture_output,
+                    stream_stderr=capture_output,
                 )
                 exit_code = result.returncode
 
@@ -341,6 +343,7 @@ class Runner:
                 check=False,
                 log_file=log_file,
                 verbose=self.verbose,
+                stream=True,
             )
             exit_code = result.returncode
             stdout_file.write_text(result.stdout or "", encoding="utf-8")
