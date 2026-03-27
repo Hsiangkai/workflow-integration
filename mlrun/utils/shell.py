@@ -73,7 +73,7 @@ def run_command(
         merged_env = {**os.environ, **env}
 
     cmd_str = cmd if isinstance(cmd, str) else " ".join(str(c) for c in cmd)
-    logger.debug("Running: %s", cmd_str)
+    logger.info("$ %s", cmd_str)
     if cwd:
         logger.debug("  cwd: %s", cwd)
     if env:
@@ -114,7 +114,7 @@ def run_command(
             ) from exc
 
     elapsed = time.monotonic() - start
-    logger.debug("  exit=%d  elapsed=%.3fs", result.returncode, elapsed)
+    logger.info("  exit=%d  elapsed=%.3fs", result.returncode, elapsed)
 
     if log_file is not None:
         log_path = Path(log_file)

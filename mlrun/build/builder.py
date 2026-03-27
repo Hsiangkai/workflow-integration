@@ -82,11 +82,15 @@ class Builder:
         for k, v in self.config.get("environment", {}).items():
             global_env[str(k)] = str(v)
 
+        logs_dir = self.workspace_dir / "logs" / "build"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
         first_clone_seen = False
         for step in steps:
             step_type: str = step.get("type", "")
             step_name: str = step.get("name", step_type)
-            logger.info("Running build step: %s (%s)", step_name, step_type)
+            log_file = logs_dir / f"{step_name}.log"
+            logger.info("==> Step: %s (%s)  [log: %s]", step_name, step_type, log_file)
 
             try:
                 match step_type:
@@ -103,11 +107,11 @@ class Builder:
                             if "branch" in git_overrides:
                                 effective_step["branch"] = git_overrides["branch"]
                                 logger.info("  Branch overridden: %s", git_overrides["branch"])
-                        self._step_git_clone(effective_step, global_env, git_overrides)
+                        self._step_git_clone(effective_step, global_env, git_overrides, log_file)
                     case "cmake":
-                        self._step_cmake(step, global_env, targets, jobs)
+                        self._step_cmake(step, global_env, targets, jobs, log_file)
                     case "script":
-                        self._step_script(step, global_env)
+                        self._step_script(step, global_env, log_file)
                     case _:
                         raise BuildError(
                             f"Unknown build step type: {step_type!r} in step {step_name!r}"
@@ -128,6 +132,7 @@ class Builder:
         step: dict[str, Any],
         global_env: dict[str, str],
         git_overrides: dict[str, Any] | None = None,
+        log_file: Path | None = None,
     ) -> None:
         """Handle a git_clone step.
 
@@ -135,6 +140,7 @@ class Builder:
             step: Step configuration dict (may already have overrides merged in).
             global_env: Inherited environment variables.
             git_overrides: Optional overrides; used here only for ``commit`` pinning.
+            log_file: Optional path to write combined command output.
         """
         git_overrides = git_overrides or {}
         url: str = step["url"]
@@ -159,7 +165,8 @@ class Builder:
         cmd += [url, str(dest)]
 
         dest.parent.mkdir(parents=True, exist_ok=True)
-        run_command(cmd, env=global_env or None, verbose=self.verbose, stream=True)
+        run_command(cmd, env=global_env or None, verbose=self.verbose,
+                    stream=True, log_file=log_file)
 
         if git_overrides.get("commit"):
             self._checkout_commit(dest, git_overrides["commit"], global_env)
@@ -191,6 +198,7 @@ class Builder:
         global_env: dict[str, str],
         requested_targets: list[str] | None,
         jobs: int,
+        log_file: Path | None = None,
     ) -> None:
         """Handle a cmake configure + build step.
 
@@ -199,6 +207,7 @@ class Builder:
             global_env: Inherited environment variables.
             requested_targets: User-requested build targets (may filter step targets).
             jobs: Parallel job count.
+            log_file: Optional path to write combined command output.
         """
         src_dir = (self.workspace_dir / step["src_dir"]).resolve()
         build_dir = (self.workspace_dir / step["build_dir"]).resolve()
@@ -213,7 +222,8 @@ class Builder:
 
         build_dir.mkdir(parents=True, exist_ok=True)
 
-        # CMake configure
+        # CMake configure — log to <step>.configure.log
+        configure_log = log_file.with_suffix(".configure.log") if log_file else None
         configure_cmd: list[str] = [
             "cmake",
             str(src_dir),
@@ -227,6 +237,7 @@ class Builder:
             env=step_env or None,
             verbose=self.verbose,
             stream=True,
+            log_file=configure_log,
         )
 
         # Determine which build targets to pass to cmake --build
@@ -254,24 +265,29 @@ class Builder:
         for t in build_target_names:
             build_cmd += ["--target", t]
 
+        # cmake --build log to <step>.build.log
+        build_log = log_file.with_suffix(".build.log") if log_file else None
         run_command(
             build_cmd,
             cwd=build_dir,
             env=step_env or None,
             verbose=self.verbose,
             stream=True,
+            log_file=build_log,
         )
 
     def _step_script(
         self,
         step: dict[str, Any],
         global_env: dict[str, str],
+        log_file: Path | None = None,
     ) -> None:
         """Handle a script step.
 
         Args:
             step: Step configuration dict.
             global_env: Inherited environment variables.
+            log_file: Optional path to write combined command output.
         """
         script: str = step["script"]
         args: list[str] = [str(a) for a in step.get("args", [])]
@@ -289,4 +305,5 @@ class Builder:
             env=step_env or None,
             verbose=self.verbose,
             stream=True,
+            log_file=log_file,
         )
