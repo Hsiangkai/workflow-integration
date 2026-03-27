@@ -1,11 +1,21 @@
 name: default
 description: Default performance report
 metrics:
-  - name: wall_time
-    key: Wall Time
-    unit: ms
-  - name: user_time
-    key: User Time
-    unit: ms
+  - key: real_time_ms
+    name: "Real Time (ms)"
+  - key: cpu_time_ms
+    name: "CPU Time (ms)"
+  - key: iterations
+    name: "Iterations"
+  - key: real_time_mean_ms
+    name: "Real Time Mean (ms)"
+  - key: real_time_median_ms
+    name: "Real Time Median (ms)"
+  - key: real_time_stddev_ms
+    name: "Real Time Stddev (ms)"
+  - key: wall_time
+    name: "Wall Time (ms)"
+  - key: user_time
+    name: "User Time (ms)"
 digits_separator: ","
 format: markdown

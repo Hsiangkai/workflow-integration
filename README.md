@@ -126,16 +126,17 @@ Results are stored in a hierarchical directory:
 
 ```
 workspace/
-  <target>/                   e.g. local-task, vulkan, pixel9-pro
-    <run_config>/             e.g. matmul-O3-simd
-      <test_case>/            e.g. matmul-512x512
-        run_meta.json         timestamp, exit code, stage timings
-        logs/
-          compile.log
-          benchmark.log
-        outputs/
-          matmul-512x512.vmfb
-          benchmark.json      Google Benchmark JSON output
+  run/
+    <target>/                 e.g. local-task, vulkan, pixel9-pro
+      <run_config>/           e.g. matmul-O3-simd
+        <test_case>/          e.g. matmul-512x512
+          run_meta.json       timestamp, exit code, stage timings
+          logs/
+            compile.log
+            benchmark.log
+          outputs/
+            matmul-512x512.vmfb
+            benchmark.json    Google Benchmark JSON output
 ```
 
 The workspace location defaults to `./workspace` relative to the current directory.  Override with `--workspace` or set `workspace:` in `mlrun.yaml`.

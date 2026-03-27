@@ -41,7 +41,7 @@ class Workspace:
         Returns:
             Path to the run directory.
         """
-        return self.base_dir / target / run_config / test_case
+        return self.base_dir / "run" / target / run_config / test_case
 
     def create_run(
         self,
@@ -134,19 +134,19 @@ class Workspace:
             List of metadata dicts.
         """
         if target is not None and run_config is not None:
-            pattern = f"{target}/{run_config}/*/run_meta.json"
+            pattern = f"run/{target}/{run_config}/*/run_meta.json"
         elif target is not None:
-            pattern = f"{target}/*/*/run_meta.json"
+            pattern = f"run/{target}/*/*/run_meta.json"
         else:
-            pattern = "*/*/*/run_meta.json"
+            pattern = "run/*/*/*/run_meta.json"
 
         runs: list[dict[str, Any]] = []
         for meta_path in sorted(self.base_dir.glob(pattern)):
-            # base_dir/target/run_config/test_case/run_meta.json
+            # base_dir/run/target/run_config/test_case/run_meta.json
             parts = meta_path.relative_to(self.base_dir).parts
-            if len(parts) != 4:
+            if len(parts) != 5:
                 continue
-            t, rc, tc, _ = parts
+            _, t, rc, tc, _ = parts
             try:
                 with meta_path.open("r", encoding="utf-8") as fh:
                     data: dict[str, Any] = json.load(fh)

@@ -152,13 +152,14 @@ class Analyzer:
             raw_data=raw_data,
         )
 
-        report_format: str = report_config.get("format", "markdown")
         if out_file:
             out_path = Path(out_file)
             if out_path.suffix.lower() == ".csv":
                 report_format = "csv"
             else:
                 report_format = "markdown"
+        else:
+            report_format = "terminal"
 
         text = self._format_report(
             data=comparison,
@@ -396,6 +397,8 @@ class Analyzer:
 
         if fmt == "csv":
             return self._format_csv(data, run_configs, raw_data, digits_sep)
+        if fmt == "terminal":
+            return self._format_terminal(data, run_configs, raw_data, digits_sep, metric_display)
         return self._format_markdown(data, run_configs, raw_data, digits_sep, metric_display)
 
     def _format_markdown(
@@ -474,6 +477,88 @@ class Analyzer:
 
                 row_parts.append("|")
                 lines.append("".join(row_parts))
+
+            lines.append("")
+
+        return "\n".join(lines)
+
+    def _format_terminal(
+        self,
+        data: dict[str, Any],
+        run_configs: list[str],
+        raw_data: bool,
+        digits_sep: str,
+        metric_display: dict[str, str],
+    ) -> str:
+        """Render comparison data as an aligned plain-text table for terminal output.
+
+        Args:
+            data: Nested comparison dict.
+            run_configs: Run config names.
+            raw_data: Include raw values.
+            digits_sep: Thousands separator.
+            metric_display: Mapping from canonical key to display name.
+
+        Returns:
+            Plain-text table string.
+        """
+        lines: list[str] = ["Performance Report", ""]
+
+        if not data:
+            lines.append("No data available.")
+            return "\n".join(lines)
+
+        baseline = run_configs[0]
+        comparisons = run_configs[1:]
+
+        for tc_name, metrics in sorted(data.items()):
+            lines.append(f"Test Case: {tc_name}")
+
+            # Build column headers
+            col_headers = ["Metric"]
+            if raw_data:
+                col_headers.append(baseline)
+                col_headers.extend(comparisons)
+            col_headers.extend(f"vs {rc}" for rc in comparisons)
+
+            # Build data rows
+            rows: list[list[str]] = []
+            for metric_key, metric_data in sorted(metrics.items()):
+                display = metric_display.get(metric_key, metric_key)
+                row = [display]
+                if raw_data:
+                    row.append(self._fmt_number(metric_data.get(baseline), digits_sep))
+                    for rc in comparisons:
+                        row.append(self._fmt_number(metric_data.get(rc), digits_sep))
+                for rc in comparisons:
+                    imp_key = f"improvement_{rc}_vs_{baseline}"
+                    imp = metric_data.get(imp_key)
+                    row.append(f"{imp:+.2f}%" if imp is not None else "N/A")
+                rows.append(row)
+
+            # Compute column widths
+            col_widths = [len(h) for h in col_headers]
+            for row in rows:
+                for i, cell in enumerate(row):
+                    if i < len(col_widths):
+                        col_widths[i] = max(col_widths[i], len(cell))
+
+            # Separator width
+            total_width = sum(col_widths) + 2 * (len(col_widths) - 1)
+
+            # Header line
+            header_cells = [col_headers[0].ljust(col_widths[0])]
+            for i, h in enumerate(col_headers[1:], 1):
+                header_cells.append(h.rjust(col_widths[i]))
+            lines.append("  ".join(header_cells))
+            lines.append("-" * total_width)
+
+            # Data rows
+            for row in rows:
+                cells = [row[0].ljust(col_widths[0])]
+                for i, cell in enumerate(row[1:], 1):
+                    cells.append(cell.rjust(col_widths[i]))
+                lines.append("  ".join(cells))
 
             lines.append("")
 
