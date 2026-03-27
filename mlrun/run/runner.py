@@ -260,6 +260,14 @@ class Runner:
                         logger.debug("stderr: %s", result.stderr)
                     overall_exit_code = result.returncode
 
+            except FileNotFoundError:
+                exit_code = 127
+                overall_exit_code = exit_code
+                logger.error(
+                    "Stage '%s': tool not found: %s  "
+                    "(run 'mlrun.py build --targets iree-dump-module' to build it)",
+                    stage_name, tool,
+                )
             except ShellError as exc:
                 exit_code = exc.returncode
                 overall_exit_code = exit_code
