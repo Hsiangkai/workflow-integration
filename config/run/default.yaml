@@ -15,7 +15,6 @@ tools:
 
 test_cases:
   - name: matmul-128x128
-    source: examples/iree/matmul.mlir
     function: matmul
     pipeline:
       - stage: compile
@@ -38,7 +37,6 @@ test_cases:
         output_file: benchmark.json
 
   - name: conv2d-3x3
-    source: examples/iree/conv2d.mlir
     function: conv2d
     pipeline:
       - stage: compile

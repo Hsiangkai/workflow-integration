@@ -165,7 +165,12 @@ class Runner:
             shutil.rmtree(outputs_dir)
             outputs_dir.mkdir(parents=True, exist_ok=True)
 
-        source_file = source_override or tc.get("source", "")
+        source_file = source_override or tc.get("source")
+        if not source_file:
+            raise RunError(
+                f"No source file for test case '{tc_name}'. "
+                "Specify one with --source."
+            )
 
         # Build template context
         ctx: dict[str, str] = {
@@ -313,7 +318,7 @@ class Runner:
             shutil.rmtree(outputs_dir)
             outputs_dir.mkdir(parents=True, exist_ok=True)
 
-        source_file: str = source_override or tc.get("source", "")
+        source_file: str = source_override or tc.get("source") or ""
         passes: list[str] = tc.get("passes", [])
 
         cmd: list[str] = [binary]

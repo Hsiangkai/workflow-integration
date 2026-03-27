@@ -12,7 +12,6 @@ tools:
 
 test_cases:
   - name: conv2d-nhwc-3x3
-    source: examples/iree/conv2d.mlir
     function: conv2d_nhwc
     pipeline:
       - stage: compile
@@ -35,7 +34,6 @@ test_cases:
         output_file: benchmark.json
 
   - name: depthwise-conv2d-3x3
-    source: examples/iree/conv2d.mlir
     function: depthwise_conv2d
     pipeline:
       - stage: compile

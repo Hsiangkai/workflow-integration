@@ -12,7 +12,6 @@ tools:
 
 test_cases:
   - name: matmul-64x64
-    source: examples/iree/matmul.mlir
     function: matmul_64
     pipeline:
       - stage: compile
@@ -35,7 +34,6 @@ test_cases:
         output_file: benchmark.json
 
   - name: matmul-128x128
-    source: examples/iree/matmul.mlir
     function: matmul_128
     pipeline:
       - stage: compile
@@ -58,7 +56,6 @@ test_cases:
         output_file: benchmark.json
 
   - name: matmul-512x512
-    source: examples/iree/matmul.mlir
     function: matmul_512
     pipeline:
       - stage: compile
