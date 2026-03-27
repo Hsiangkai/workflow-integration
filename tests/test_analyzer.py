@@ -1,4 +1,5 @@
 """Tests for mlrun.analyze.analyzer.Analyzer."""
+import json
 from pathlib import Path
 from typing import Any
 
@@ -6,6 +7,7 @@ import pytest
 
 from mlrun.analyze.analyzer import Analyzer, AnalyzerError
 from mlrun.workspace.workspace import Workspace
+from tests.conftest import IREE_BENCHMARK_JSON
 
 
 MLIR_TIMING_OUTPUT = """\
@@ -53,6 +55,128 @@ def _seed_run(
             "tool_binary": "mlir-opt",
         },
     )
+
+
+def _seed_iree_run(
+    ws: Workspace,
+    target: str,
+    rc: str,
+    tc: str,
+    benchmark_json: str,
+) -> None:
+    """Seed workspace with a synthetic IREE benchmark run."""
+    ws.create_run(target, rc, tc)
+    json_path = ws.run_dir(target, rc, tc) / "outputs" / "benchmark.json"
+    json_path.write_text(benchmark_json, encoding="utf-8")
+    ws.save_metadata(
+        target, rc, tc,
+        {
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "run_config": rc,
+            "target": target,
+            "test_case": tc,
+            "exit_code": 0,
+            "elapsed_seconds": 1.5,
+            "stages": [
+                {"stage": "compile", "exit_code": 0, "elapsed_seconds": 1.0},
+                {"stage": "benchmark", "exit_code": 0, "elapsed_seconds": 0.5},
+            ],
+            "backend": "llvm-cpu",
+        },
+    )
+
+
+class TestParseIreeBenchmarkJson:
+    def setup_method(self) -> None:
+        from unittest.mock import MagicMock
+        self.analyzer = Analyzer(workspace=MagicMock(), verbose=False)
+
+    def test_parses_real_time_ms(self, tmp_path: Path) -> None:
+        p = tmp_path / "benchmark.json"
+        p.write_text(IREE_BENCHMARK_JSON)
+        metrics = self.analyzer._parse_iree_benchmark_json(p)
+        # 1234567 ns → ~1.234567 ms
+        assert "real_time_ms" in metrics
+        assert abs(metrics["real_time_ms"] - 1.234567) < 0.001
+
+    def test_parses_cpu_time_ms(self, tmp_path: Path) -> None:
+        p = tmp_path / "benchmark.json"
+        p.write_text(IREE_BENCHMARK_JSON)
+        metrics = self.analyzer._parse_iree_benchmark_json(p)
+        # 1200000 ns → 1.2 ms
+        assert abs(metrics["cpu_time_ms"] - 1.2) < 0.001
+
+    def test_parses_aggregates(self, tmp_path: Path) -> None:
+        p = tmp_path / "benchmark.json"
+        p.write_text(IREE_BENCHMARK_JSON)
+        metrics = self.analyzer._parse_iree_benchmark_json(p)
+        assert "real_time_mean_ms" in metrics
+        assert "real_time_median_ms" in metrics
+        assert "real_time_stddev_ms" in metrics
+
+    def test_parses_iterations(self, tmp_path: Path) -> None:
+        p = tmp_path / "benchmark.json"
+        p.write_text(IREE_BENCHMARK_JSON)
+        metrics = self.analyzer._parse_iree_benchmark_json(p)
+        assert metrics["iterations"] == 10.0
+
+    def test_ns_scale(self) -> None:
+        assert Analyzer._ns_scale("ns") == 1e-6
+        assert Analyzer._ns_scale("us") == 1e-3
+        assert Analyzer._ns_scale("ms") == 1.0
+        assert Analyzer._ns_scale("s") == 1e3
+
+
+class TestLoadMetricsPriority:
+    """_load_metrics prefers benchmark.json over stdout.txt."""
+
+    def test_prefers_benchmark_json(self, tmp_workspace: Workspace) -> None:
+        _seed_iree_run(tmp_workspace, "local-task", "rc-a", "matmul", IREE_BENCHMARK_JSON)
+        # Also write a stdout.txt with different values
+        txt_path = tmp_workspace.run_dir("local-task", "rc-a", "matmul") / "outputs" / "stdout.txt"
+        txt_path.write_text("Wall Time: 99.9s\n")
+
+        analyzer = Analyzer(workspace=tmp_workspace)
+        metrics = analyzer._load_metrics("local-task", "rc-a", "matmul")
+        assert metrics is not None
+        # Should use JSON value (~1.234 ms), not 99.9 s
+        assert "real_time_ms" in metrics
+        assert metrics["real_time_ms"] < 10.0
+
+    def test_falls_back_to_stdout(self, tmp_workspace: Workspace) -> None:
+        _seed_run(tmp_workspace, "local-task", "rc-a", "matmul", SIMPLE_KV_OUTPUT)
+        analyzer = Analyzer(workspace=tmp_workspace)
+        metrics = analyzer._load_metrics("local-task", "rc-a", "matmul")
+        assert metrics is not None
+        assert "wall_time" in metrics
+
+    def test_returns_none_when_no_output(self, tmp_workspace: Workspace) -> None:
+        tmp_workspace.create_run("local-task", "rc-x", "matmul")
+        analyzer = Analyzer(workspace=tmp_workspace)
+        result = analyzer._load_metrics("local-task", "rc-x", "matmul")
+        assert result is None
+
+
+class TestCompareIree:
+    def test_compare_iree_benchmark_improvement(self, tmp_workspace: Workspace) -> None:
+        # rc-a: 1234567 ns real time
+        _seed_iree_run(tmp_workspace, "local-task", "rc-a", "matmul", IREE_BENCHMARK_JSON)
+
+        # rc-b: 617283 ns (~half the time, should be 50% improvement)
+        faster_data = json.loads(IREE_BENCHMARK_JSON)
+        for bm in faster_data["benchmarks"]:
+            bm["real_time"] = bm["real_time"] / 2
+            bm["cpu_time"] = bm["cpu_time"] / 2
+        faster_json = json.dumps(faster_data)
+        _seed_iree_run(tmp_workspace, "local-task", "rc-b", "matmul", faster_json)
+
+        analyzer = Analyzer(workspace=tmp_workspace)
+        result = analyzer.compare(run_configs=["rc-a", "rc-b"], target="local-task")
+
+        assert "matmul" in result
+        imp = result["matmul"]["real_time_ms"].get("improvement_rc-b_vs_rc-a")
+        assert imp is not None
+        assert abs(imp - 50.0) < 0.5
 
 
 class TestParseMetrics:

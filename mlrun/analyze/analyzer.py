@@ -1,6 +1,7 @@
 """Analysis and report generation from workspace run data."""
 import csv
 import io
+import json
 import logging
 import re
 from pathlib import Path
@@ -79,15 +80,9 @@ class Analyzer:
                 if test_cases and tc_name not in test_cases:
                     continue
 
-                stdout_path = (
-                    self.workspace.run_dir(target, rc, tc_name) / "outputs" / "stdout.txt"
-                )
-                if not stdout_path.exists():
-                    logger.debug("No stdout for %s/%s/%s", target, rc, tc_name)
+                metrics = self._load_metrics(target, rc, tc_name)
+                if metrics is None:
                     continue
-
-                output_text = stdout_path.read_text(encoding="utf-8")
-                metrics = self._parse_metrics(output_text)
                 metrics_by_rc.setdefault(rc, {})[tc_name] = metrics
 
         # Build comparison structure
@@ -185,6 +180,106 @@ class Analyzer:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _load_metrics(self, target: str, rc: str, tc_name: str) -> dict[str, float] | None:
+        """Load metrics from the best available output file for a run.
+
+        Priority order:
+        1. ``benchmark.json`` — IREE benchmark JSON (most structured)
+        2. ``stdout.txt``     — Plain text output (MLIR timing etc.)
+
+        Args:
+            target: Target device name.
+            rc: Run config name.
+            tc_name: Test case name.
+
+        Returns:
+            Parsed metrics dict, or None if no output file is found.
+        """
+        outputs_dir = self.workspace.run_dir(target, rc, tc_name) / "outputs"
+
+        json_path = outputs_dir / "benchmark.json"
+        if json_path.exists():
+            try:
+                return self._parse_iree_benchmark_json(json_path)
+            except (json.JSONDecodeError, KeyError) as exc:
+                logger.debug("Failed to parse %s: %s", json_path, exc)
+
+        txt_path = outputs_dir / "stdout.txt"
+        if txt_path.exists():
+            return self._parse_metrics(txt_path.read_text(encoding="utf-8"))
+
+        logger.debug("No output file found for %s/%s/%s", target, rc, tc_name)
+        return None
+
+    def _parse_iree_benchmark_json(self, path: Path) -> dict[str, float]:
+        """Parse an IREE benchmark JSON file produced by iree-benchmark-module.
+
+        IREE benchmark JSON (Google Benchmark format)::
+
+            {
+              "context": { ... },
+              "benchmarks": [
+                {
+                  "name": "BM_main",
+                  "run_type": "iteration",
+                  "iterations": 10,
+                  "real_time": 1234567.0,
+                  "cpu_time":  1234000.0,
+                  "time_unit": "ns"
+                },
+                { "name": "BM_main_mean",   "run_type": "aggregate", ... },
+                { "name": "BM_main_median", "run_type": "aggregate", ... },
+                { "name": "BM_main_stddev", "run_type": "aggregate", ... }
+              ]
+            }
+
+        Args:
+            path: Path to the benchmark.json file.
+
+        Returns:
+            Dict with keys: ``real_time_ms``, ``cpu_time_ms``, ``iterations``,
+            ``real_time_mean_ms``, ``real_time_median_ms``, ``real_time_stddev_ms``.
+        """
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+
+        metrics: dict[str, float] = {}
+        time_unit: str = "ns"
+
+        for bm in data.get("benchmarks", []):
+            name: str = bm.get("name", "")
+            run_type: str = bm.get("run_type", "")
+            time_unit = bm.get("time_unit", "ns")
+            scale = self._ns_scale(time_unit)
+
+            if run_type == "iteration":
+                metrics["real_time_ms"] = bm.get("real_time", 0.0) * scale
+                metrics["cpu_time_ms"] = bm.get("cpu_time", 0.0) * scale
+                metrics["iterations"] = float(bm.get("iterations", 0))
+
+            elif run_type == "aggregate":
+                agg = bm.get("aggregate_name", name.rsplit("_", 1)[-1])
+                if agg == "mean":
+                    metrics["real_time_mean_ms"] = bm.get("real_time", 0.0) * scale
+                elif agg == "median":
+                    metrics["real_time_median_ms"] = bm.get("real_time", 0.0) * scale
+                elif agg == "stddev":
+                    metrics["real_time_stddev_ms"] = bm.get("real_time", 0.0) * scale
+
+        return metrics
+
+    @staticmethod
+    def _ns_scale(time_unit: str) -> float:
+        """Return a scale factor to convert the given time unit to milliseconds.
+
+        Args:
+            time_unit: One of ``'ns'``, ``'us'``, ``'ms'``, ``'s'``.
+
+        Returns:
+            Multiplier to convert the value to milliseconds.
+        """
+        return {"ns": 1e-6, "us": 1e-3, "ms": 1.0, "s": 1e3}.get(time_unit, 1e-6)
 
     def _parse_metrics(self, output_text: str) -> dict[str, float]:
         """Parse timing metrics from mlir-opt --mlir-timing output.

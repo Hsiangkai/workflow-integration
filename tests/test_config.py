@@ -14,15 +14,15 @@ class TestListConfigs:
 
     def test_build_contains_expected(self) -> None:
         configs = list_configs("build")
-        assert "default" in configs
-        assert "llvm-debug" in configs
-        assert "llvm-release" in configs
+        assert "iree-cpu" in configs
+        assert "iree-gpu-vulkan" in configs
+        assert "iree-prebuilt" in configs
 
     def test_run_contains_expected(self) -> None:
         configs = list_configs("run")
         assert "default" in configs
-        assert "matmul-linalg" in configs
-        assert "conv2d-affine" in configs
+        assert "matmul-llvmcpu" in configs
+        assert "conv2d-llvmcpu" in configs
 
     def test_report_contains_expected(self) -> None:
         configs = list_configs("report")
@@ -43,8 +43,8 @@ class TestListConfigs:
 
 class TestLoadConfig:
     def test_load_default_build(self) -> None:
-        config = load_config("build", "default")
-        assert config["name"] == "default"
+        config = load_config("build", "iree-cpu")
+        assert config["name"] == "iree-cpu"
         assert "steps" in config
 
     def test_load_default_run(self) -> None:

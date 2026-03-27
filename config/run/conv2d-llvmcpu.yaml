@@ -1,0 +1,56 @@
+# Benchmark 2D convolution variants on LLVM CPU backend.
+name: conv2d-llvmcpu
+description: Conv2d benchmarks on LLVM CPU backend (local-task)
+
+device: local-task
+backend: llvm-cpu
+
+tools:
+  compile: build/iree-cpu/tools/iree-compile
+  run: build/iree-cpu/tools/iree-run-module
+  benchmark: build/iree-cpu/tools/iree-benchmark-module
+
+test_cases:
+  - name: conv2d-nhwc-3x3
+    source: examples/iree/conv2d.mlir
+    function: conv2d_nhwc
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json
+
+  - name: depthwise-conv2d-3x3
+    source: examples/iree/conv2d.mlir
+    function: depthwise_conv2d
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json

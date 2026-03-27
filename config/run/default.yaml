@@ -1,22 +1,59 @@
+# Default IREE run config: compile and benchmark matmul on CPU.
 name: default
-description: Default MLIR optimization run
-tool:
-  binary: build/llvm/bin/mlir-opt
-  timing_flag: --mlir-timing
+description: Compile and benchmark matmul + conv2d on LLVM CPU backend
+
+# Target device for iree-run-module / iree-benchmark-module
+device: local-task
+# IREE HAL target backend for iree-compile
+backend: llvm-cpu
+
+# Tool binaries (relative to workspace root, or absolute, or just name if on PATH)
+tools:
+  compile: build/iree-cpu/tools/iree-compile
+  run: build/iree-cpu/tools/iree-run-module
+  benchmark: build/iree-cpu/tools/iree-benchmark-module
 
 test_cases:
-  - name: matmul
-    source: examples/mlir/matmul.mlir
-    passes:
-      - --convert-linalg-to-loops
-      - --lower-affine
-      - --convert-scf-to-cf
-  - name: conv2d
-    source: examples/mlir/conv2d.mlir
-    passes:
-      - --convert-linalg-to-loops
-      - --lower-affine
+  - name: matmul-128x128
+    source: examples/iree/matmul.mlir
+    function: matmul
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=5
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json
 
-output:
-  format: mlir
-  verify: true
+  - name: conv2d-3x3
+    source: examples/iree/conv2d.mlir
+    function: conv2d
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=5
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json

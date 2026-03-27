@@ -1,0 +1,56 @@
+# Benchmark matmul on Vulkan GPU backend.
+name: matmul-vulkan
+description: Matmul benchmarks on Vulkan GPU backend
+
+device: vulkan
+backend: vulkan-spirv
+
+tools:
+  compile: build/iree-vulkan/tools/iree-compile
+  run: build/iree-vulkan/tools/iree-run-module
+  benchmark: build/iree-vulkan/tools/iree-benchmark-module
+
+test_cases:
+  - name: matmul-128x128
+    source: examples/iree/matmul.mlir
+    function: matmul_128
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json
+
+  - name: matmul-512x512
+    source: examples/iree/matmul.mlir
+    function: matmul_512
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json

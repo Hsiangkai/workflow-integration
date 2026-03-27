@@ -1,0 +1,40 @@
+# Build IREE tools for CPU execution (llvm-cpu backend, local-task driver).
+# Requires: cmake >= 3.21, ninja, clang/clang++, python3
+name: iree-cpu
+description: Build IREE compiler and CPU runtime tools
+
+steps:
+  - name: clone-iree
+    type: git_clone
+    url: https://github.com/iree-org/iree.git
+    branch: main
+    dest: src/iree
+    recurse_submodules: true
+    skip_if_exists: true
+
+  - name: build-iree-cpu
+    type: cmake
+    src_dir: src/iree
+    build_dir: build/iree-cpu
+    build_type: RelWithDebInfo
+    generator: Ninja
+    cmake_flags:
+      - -DIREE_HAL_DRIVER_LOCAL_TASK=ON
+      - -DIREE_HAL_DRIVER_LOCAL_SYNC=ON
+      - -DIREE_TARGET_BACKEND_LLVM_CPU=ON
+      - -DIREE_TARGET_BACKEND_VMVX=ON
+      - -DIREE_BUILD_TESTS=OFF
+      - -DIREE_BUILD_SAMPLES=OFF
+      - -DIREE_BUILD_PYTHON_BINDINGS=OFF
+    environment:
+      CC: clang
+      CXX: clang++
+    targets:
+      iree-compile:
+        build_targets: [iree-compile]
+      iree-run-module:
+        build_targets: [iree-run-module]
+      iree-benchmark-module:
+        build_targets: [iree-benchmark-module]
+      all:
+        build_targets: [iree-compile, iree-run-module, iree-benchmark-module]

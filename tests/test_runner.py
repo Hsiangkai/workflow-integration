@@ -119,6 +119,109 @@ class TestRunnerCreatesWorkspace:
         assert mock_run.call_count == 2
 
 
+class TestRunnerPipeline:
+    """Tests for IREE-style multi-stage pipeline mode."""
+
+    def test_pipeline_creates_workspace(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(target_device="local-task")
+
+        run_path = tmp_workspace.run_dir("local-task", "test-iree", "matmul-128")
+        assert run_path.is_dir()
+        assert (run_path / "logs").is_dir()
+        assert (run_path / "outputs").is_dir()
+
+    def test_pipeline_runs_both_stages(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(target_device="local-task")
+
+        # Two stages → two run_command calls
+        assert mock_run.call_count == 2
+
+    def test_pipeline_resolves_template_variables(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(target_device="local-task")
+
+        # First call should be iree-compile with resolved paths
+        compile_cmd = mock_run.call_args_list[0][0][0]
+        assert compile_cmd[0] == "/fake/iree-compile"
+        assert "--iree-hal-target-backends=llvm-cpu" in compile_cmd
+
+        # Second call should be iree-benchmark-module
+        bench_cmd = mock_run.call_args_list[1][0][0]
+        assert bench_cmd[0] == "/fake/iree-benchmark-module"
+        assert "--function=matmul_128" in bench_cmd
+
+    def test_pipeline_saves_benchmark_json(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        benchmark_output = '{"benchmarks": []}'
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            # compile stage returns empty, benchmark stage returns JSON
+            mock_run.side_effect = [
+                _mock_result(stdout=""),
+                _mock_result(stdout=benchmark_output),
+            ]
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(target_device="local-task")
+
+        out_dir = tmp_workspace.run_dir("local-task", "test-iree", "matmul-128") / "outputs"
+        json_file = out_dir / "benchmark.json"
+        assert json_file.exists()
+        assert json_file.read_text() == benchmark_output
+
+    def test_pipeline_saves_metadata_with_stages(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(target_device="local-task")
+
+        meta = tmp_workspace.load_metadata("local-task", "test-iree", "matmul-128")
+        assert meta["run_config"] == "test-iree"
+        assert meta["target"] == "local-task"
+        assert "stages" in meta
+        assert len(meta["stages"]) == 2
+        assert meta["stages"][0]["stage"] == "compile"
+        assert meta["stages"][1]["stage"] == "benchmark"
+
+    def test_pipeline_device_from_cli_overrides_config(
+        self,
+        sample_iree_run_config: dict,
+        tmp_workspace: Workspace,
+    ) -> None:
+        with patch("mlrun.run.runner.run_command") as mock_run:
+            mock_run.return_value = _mock_result()
+            runner = _make_runner(sample_iree_run_config, tmp_workspace)
+            runner.run(target_device="vulkan")  # override config's "local-task"
+
+        run_path = tmp_workspace.run_dir("vulkan", "test-iree", "matmul-128")
+        assert run_path.is_dir()
+
+
 class TestRunnerClean:
     def test_clean_removes_run_directory(
         self,

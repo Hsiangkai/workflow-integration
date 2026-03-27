@@ -1,0 +1,66 @@
+# Matmul compiled with aggressive LLVM optimizations (-O3) plus SIMD vectorization.
+# Compare with matmul-O0 and matmul-O2 using:
+#   mlrun.py report --run-configs matmul-O0 matmul-O2 matmul-O3-simd \
+#                   --target local-task --out report.md
+name: matmul-O3-simd
+description: Matmul on LLVM CPU — aggressive optimizations (O3 + SIMD)
+
+device: local-task
+backend: llvm-cpu
+
+tools:
+  compile: build/iree-cpu/tools/iree-compile
+  benchmark: build/iree-cpu/tools/iree-benchmark-module
+
+test_cases:
+  - name: matmul-128x128
+    source: examples/iree/matmul.mlir
+    function: matmul_128
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - --iree-llvmcpu-target-cpu=host
+          - --iree-llvmcpu-target-cpu-features=host
+          - --iree-opt-level=O3
+          - --iree-llvmcpu-enable-ukernels=all
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json
+
+  - name: matmul-512x512
+    source: examples/iree/matmul.mlir
+    function: matmul_512
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - --iree-llvmcpu-target-cpu=host
+          - --iree-llvmcpu-target-cpu-features=host
+          - --iree-opt-level=O3
+          - --iree-llvmcpu-enable-ukernels=all
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json

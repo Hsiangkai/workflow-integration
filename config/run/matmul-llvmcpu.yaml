@@ -1,0 +1,78 @@
+# Benchmark matmul at multiple sizes on LLVM CPU backend.
+name: matmul-llvmcpu
+description: Matmul benchmarks on LLVM CPU backend (local-task)
+
+device: local-task
+backend: llvm-cpu
+
+tools:
+  compile: build/iree-cpu/tools/iree-compile
+  run: build/iree-cpu/tools/iree-run-module
+  benchmark: build/iree-cpu/tools/iree-benchmark-module
+
+test_cases:
+  - name: matmul-64x64
+    source: examples/iree/matmul.mlir
+    function: matmul_64
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json
+
+  - name: matmul-128x128
+    source: examples/iree/matmul.mlir
+    function: matmul_128
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json
+
+  - name: matmul-512x512
+    source: examples/iree/matmul.mlir
+    function: matmul_512
+    pipeline:
+      - stage: compile
+        tool: "{compile}"
+        args:
+          - "{source}"
+          - --iree-hal-target-backends={backend}
+          - --iree-input-type=linalg-on-tensors
+          - -o {outputs_dir}/{name}.vmfb
+      - stage: benchmark
+        tool: "{benchmark}"
+        args:
+          - --module={outputs_dir}/{name}.vmfb
+          - --function={function}
+          - --device={device}
+          - --benchmark_repetitions=10
+          - --benchmark_format=json
+        capture_output: true
+        output_file: benchmark.json

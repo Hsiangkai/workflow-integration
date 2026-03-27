@@ -1,0 +1,9 @@
+# Use pre-built IREE binaries from a local installation or pip package.
+# No clone/build steps needed — just points the run configs to the right binaries.
+name: iree-prebuilt
+description: Use pre-installed IREE binaries (no build required)
+
+# This config has no build steps.
+# Assumes iree-compile, iree-run-module, iree-benchmark-module are on PATH
+# (e.g. installed via: pip install iree-base-compiler iree-base-runtime)
+steps: []
